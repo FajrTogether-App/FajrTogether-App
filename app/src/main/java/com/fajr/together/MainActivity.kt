@@ -18,6 +18,7 @@ import com.fajr.together.ui.home.HomeScreen
 import com.fajr.together.ui.home.HomeViewModel
 import com.fajr.together.ui.legal.LegalScreen
 import com.fajr.together.ui.onboarding.ProfileAndGroupScreen
+import com.fajr.together.ui.race.GroupRaceScreen
 import com.fajr.together.ui.theme.FajrTogetherTheme
 
 class MainActivity : ComponentActivity() {
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
                         mutableStateOf(prefs.getBoolean("legal_accepted", false))
                     }
                     var showLegalScreen by remember { mutableStateOf(false) }
+                    var showRaceScreen by remember { mutableStateOf(false) }
                     var isEditingProfile by remember { mutableStateOf(false) }
 
                     val homeViewModel: HomeViewModel = viewModel()
@@ -56,12 +58,32 @@ class MainActivity : ComponentActivity() {
                                 isFirstLaunchConsent = false
                             )
                         }
+                        showRaceScreen -> {
+                            GroupRaceScreen(
+                                groups = homeState.publicGroups,
+                                currentGroupCode = homeState.groupCode,
+                                userZone = homeState.userProfile.zone,
+                                onBack = { showRaceScreen = false }
+                            )
+                        }
                         !homeState.isSetupComplete -> {
                             ProfileAndGroupScreen(
                                 existingProfile = homeState.userProfile,
+                                publicGroups = homeState.publicGroups,
+                                pendingGroupCode = homeState.pendingRequestGroupCode,
+                                pendingGroupName = homeState.pendingRequestGroupName,
                                 isEditingProfileOnly = false,
-                                onCompleteSetup = { profile, isCreating, groupArg ->
-                                    homeViewModel.completeOnboarding(profile, isCreating, groupArg)
+                                onCreateGroup = { profile, groupName, isPublic, requiresApproval ->
+                                    homeViewModel.createGroupInstant(profile, groupName, isPublic, requiresApproval)
+                                },
+                                onJoinByCode = { profile, code ->
+                                    homeViewModel.joinGroupByCodeInstant(profile, code)
+                                },
+                                onRequestJoinPublicGroup = { profile, group ->
+                                    homeViewModel.requestJoinPublicGroup(profile, group)
+                                },
+                                onCancelPendingRequest = {
+                                    homeViewModel.cancelPendingRequest()
                                 }
                             )
                         }
@@ -69,7 +91,7 @@ class MainActivity : ComponentActivity() {
                             ProfileAndGroupScreen(
                                 existingProfile = homeState.userProfile,
                                 isEditingProfileOnly = true,
-                                onCompleteSetup = { profile, _, _ ->
+                                onUpdateProfileOnly = { profile ->
                                     homeViewModel.updateProfileOnly(profile)
                                     isEditingProfile = false
                                 },
@@ -80,7 +102,8 @@ class MainActivity : ComponentActivity() {
                             HomeScreen(
                                 viewModel = homeViewModel,
                                 onOpenLegal = { showLegalScreen = true },
-                                onEditProfile = { isEditingProfile = true }
+                                onEditProfile = { isEditingProfile = true },
+                                onOpenRace = { showRaceScreen = true }
                             )
                         }
                     }

@@ -19,8 +19,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -56,6 +59,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.fajr.together.data.AvatarOption
 import com.fajr.together.data.GroupMember
+import com.fajr.together.data.JoinRequest
 import com.fajr.together.data.MathChallenge
 import com.fajr.together.data.UserGender
 import com.fajr.together.data.WakeStatus
@@ -68,13 +72,15 @@ import com.fajr.together.util.LocationHelper
 fun HomeScreen(
     viewModel: HomeViewModel,
     onOpenLegal: () -> Unit,
-    onEditProfile: () -> Unit
+    onEditProfile: () -> Unit,
+    onOpenRace: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
     var showZoneDialog by remember { mutableStateOf(false) }
     var showIconPickerDialog by remember { mutableStateOf(false) }
+    var showAdminRequestsDialog by remember { mutableStateOf(false) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -97,6 +103,15 @@ fun HomeScreen(
     if (showIconPickerDialog) {
         AppIconPickerDialog(
             onDismiss = { showIconPickerDialog = false }
+        )
+    }
+
+    if (showAdminRequestsDialog) {
+        AdminRequestsDialog(
+            requests = state.pendingJoinRequests,
+            onApprove = { viewModel.approveRequest(it) },
+            onReject = { viewModel.rejectRequest(it) },
+            onDismiss = { showAdminRequestsDialog = false }
         )
     }
 
@@ -186,6 +201,30 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    if (state.isCurrentUserAdmin) {
+                        IconButton(onClick = { showAdminRequestsDialog = true }) {
+                            BadgedBox(
+                                badge = {
+                                    if (state.pendingJoinRequests.isNotEmpty()) {
+                                        Badge { Text("${state.pendingJoinRequests.size}") }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AdminPanelSettings,
+                                    contentDescription = "طلبات الانضمام",
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = onOpenRace) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEvents,
+                            contentDescription = "سباق المجموعات",
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                     IconButton(onClick = { showIconPickerDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.Apps,
@@ -201,7 +240,7 @@ fun HomeScreen(
                     IconButton(onClick = onOpenLegal) {
                         Icon(
                             imageVector = Icons.Default.Gavel,
-                            contentDescription = "الأسس القانونية"
+                            contentDescription = "الهدي والخصوصية"
                         )
                     }
                 },
@@ -313,11 +352,78 @@ fun HomeScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 items(displayedMembers, key = { it.id }) { member ->
-                    MemberCard(member = member)
+                    MemberCard(
+                        member = member,
+                        canRemove = state.isCurrentUserAdmin && member.id != state.userProfile.userId,
+                        onRemoveMember = { viewModel.removeMember(member.id) }
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AdminRequestsDialog(
+    requests: List<JoinRequest>,
+    onApprove: (JoinRequest) -> Unit,
+    onReject: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "طلبات الانضمام (${requests.size})",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            if (requests.isEmpty()) {
+                Text("لا توجد طلبات انضمام معلقة حالياً.")
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    requests.forEach { req ->
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "${AvatarOption.fromId(req.avatarId).symbol} ${req.name}",
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "📍 ${req.zone} • ⭐ ${req.prayerBalance} رصيد",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { onApprove(req) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("قبول")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onReject(req.userId) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("رفض")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("إغلاق")
+            }
+        }
+    )
 }
 
 @Composable
@@ -516,8 +622,8 @@ private fun AppIconPickerDialog(onDismiss: () -> Unit) {
                             AppIconManager.setAppIcon(context, option)
                             Toast.makeText(
                                 context,
-                                "تم تغيير الأيقونة إلى: ${option.title} (قد يستغرق ظهورها في الشاشة الرئيسية بضع ثوانٍ)",
-                                Toast.LENGTH_LONG
+                                "تم تغيير الأيقونة إلى: ${option.title}",
+                                Toast.LENGTH_SHORT
                             ).show()
                             onDismiss()
                         },
@@ -752,7 +858,11 @@ private fun WakeUpActionButton(
 }
 
 @Composable
-private fun MemberCard(member: GroupMember) {
+private fun MemberCard(
+    member: GroupMember,
+    canRemove: Boolean = false,
+    onRemoveMember: () -> Unit = {}
+) {
     val context = LocalContext.current
     val (statusText, statusColor, icon) = when (member.status) {
         WakeStatus.PRAYED -> Triple(
@@ -779,6 +889,7 @@ private fun MemberCard(member: GroupMember) {
 
     val avatar = AvatarOption.fromId(member.avatarId)
     val subDetails = buildList {
+        if (member.isAdmin) add("👑 المدير")
         add(member.zone)
         if (member.age.isNotBlank()) add("${member.age} سنة")
         if (member.gender != UserGender.UNSPECIFIED) add(member.gender.label)
@@ -877,6 +988,16 @@ private fun MemberCard(member: GroupMember) {
                     tint = statusColor,
                     modifier = Modifier.size(18.dp)
                 )
+                if (canRemove) {
+                    IconButton(onClick = onRemoveMember, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "إزالة العضو",
+                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
         }
     }

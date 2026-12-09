@@ -1,0 +1,34 @@
+{
+  "rules": {
+    "public_groups": {
+      ".read": "auth != null",
+      "$groupCode": {
+        ".write": "auth != null && (!data.exists() || data.child('adminUid').val() === auth.uid)"
+      }
+    },
+    "groups": {
+      "$groupCode": {
+        ".read": "auth != null",
+        "name": {
+          ".write": "auth != null && (!data.exists() || root.child('public_groups').child($groupCode).child('adminUid').val() === auth.uid)"
+        },
+        "adminUid": {
+          ".write": "auth != null && (!data.exists() || data.val() === auth.uid)"
+        },
+        "members": {
+          "$memberId": {
+            ".write": "auth != null && ($memberId === auth.uid || root.child('public_groups').child($groupCode).child('adminUid').val() === auth.uid || newData.child('status').val() === 'RINGING')"
+          }
+        }
+      }
+    },
+    "join_requests": {
+      "$groupCode": {
+        ".read": "auth != null",
+        "$userId": {
+          ".write": "auth != null && ($userId === auth.uid || root.child('public_groups').child($groupCode).child('adminUid').val() === auth.uid)"
+        }
+      }
+    }
+  }
+}

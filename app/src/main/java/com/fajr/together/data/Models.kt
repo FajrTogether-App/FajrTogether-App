@@ -52,7 +52,34 @@ data class GroupMember(
     val status: WakeStatus = WakeStatus.SLEEPING,
     val wakeTime: String = "",
     val prayerBalance: Int = 0,
-    val streak: Int = 0
+    val streak: Int = 0,
+    val isAdmin: Boolean = false
+)
+
+data class PublicGroupInfo(
+    val groupCode: String = "",
+    val groupName: String = "",
+    val zone: String = "حي السلام",
+    val adminUid: String = "",
+    val adminName: String = "",
+    val memberCount: Int = 1,
+    val totalStars: Int = 0,
+    val requiresApproval: Boolean = true,
+    val isPublic: Boolean = true
+) {
+    val averageStars: Double
+        get() = if (memberCount > 0) totalStars.toDouble() / memberCount else 0.0
+}
+
+data class JoinRequest(
+    val userId: String = "",
+    val name: String = "",
+    val age: String = "",
+    val gender: UserGender = UserGender.UNSPECIFIED,
+    val avatarId: String = AvatarOption.MOSQUE.id,
+    val zone: String = "حي السلام",
+    val prayerBalance: Int = 0,
+    val status: String = "PENDING"
 )
 
 data class MathChallenge(

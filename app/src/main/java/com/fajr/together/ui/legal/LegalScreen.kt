@@ -7,8 +7,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -36,7 +36,7 @@ fun LegalScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = if (isFirstLaunchConsent) "مرحباً بك في لنصلي الفجر" else "الأسس القانونية والخصوصية",
+                        text = if (isFirstLaunchConsent) "مرحباً بك في لنصلي الفجر" else "الهدي والخصوصية والحماية",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -68,7 +68,7 @@ fun LegalScreen(
                             .padding(16.dp)
                     ) {
                         Text(
-                            text = "بمتابعة استخدام التطبيق، فإنك توافق على سياسة الخصوصية وشروط الاستخدام وإخلاء المسؤولية.",
+                            text = "بمتابعة استخدام التطبيق، فإنك توافق على سياسة الخصوصية وشروط الاستخدام.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                         )
@@ -101,9 +101,9 @@ fun LegalScreen(
         ) {
             items(LegalDocuments.allSections, key = { it.id }) { section ->
                 val icon = when (section.id) {
+                    "virtue" -> Icons.Default.Mosque
                     "privacy" -> Icons.Default.PrivacyTip
                     "terms" -> Icons.Default.Gavel
-                    "disclaimer" -> Icons.Default.Security
                     else -> Icons.Default.VerifiedUser
                 }
                 val isSelected = selectedSection.id == section.id
@@ -121,24 +121,18 @@ fun LegalScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = section.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = section.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(

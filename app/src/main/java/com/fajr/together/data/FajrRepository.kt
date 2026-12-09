@@ -6,12 +6,15 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.MutableData
+import com.google.firebase.database.Transaction
 import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -27,6 +30,8 @@ class FajrRepository(context: Context) {
     }
 
     private val localMembersFlow = MutableStateFlow(defaultDemoMembers())
+    private val localPublicGroupsFlow = MutableStateFlow(defaultDemoPublicGroups())
+    private val localJoinRequestsFlow = MutableStateFlow<List<JoinRequest>>(emptyList())
 
     fun isCloudConnected(): Boolean = isFirebaseAvailable
 
@@ -56,12 +61,17 @@ class FajrRepository(context: Context) {
 
     suspend fun saveProfile(profile: UserProfile): UserProfile {
         var uid = profile.userId
-        if (isFirebaseAvailable && (uid.isBlank() || uid == "local_user_1")) {
+        if (isFirebaseAvailable && (uid.isBlank() || uid == "local_user_1" || uid.startsWith("user_"))) {
             try {
                 val auth = FirebaseAuth.getInstance()
-                val user = auth.currentUser ?: auth.signInAnonymously().await().user
-                if (user != null) {
-                    uid = user.uid
+                val current = auth.currentUser
+                if (current != null) {
+                    uid = current.uid
+                } else {
+                    val res = withTimeoutOrNull(2500L) { auth.signInAnonymously().await() }
+                    if (res?.user != null) {
+                        uid = res.user!!.uid
+                    }
                 }
             } catch (_: Exception) {
             }
@@ -83,7 +93,7 @@ class FajrRepository(context: Context) {
 
         val currentGroupCode = getSavedGroupCode()
         if (!currentGroupCode.isNullOrBlank()) {
-            syncMemberToGroup(currentGroupCode, finalProfile, WakeStatus.SLEEPING, "")
+            syncMemberToGroup(currentGroupCode, finalProfile, WakeStatus.SLEEPING, "", isGroupAdmin(currentGroupCode))
         }
         return finalProfile
     }
@@ -92,54 +102,364 @@ class FajrRepository(context: Context) {
 
     fun getSavedGroupName(): String = prefs.getString("group_name", "مجموعة الفجر") ?: "مجموعة الفجر"
 
-    suspend fun createGroup(groupName: String, profile: UserProfile): Pair<String, String> {
-        val code = "FAJR-${Random.nextInt(1000, 9999)}"
+    fun isGroupAdmin(groupCode: String): Boolean {
+        return prefs.getString("admin_group_code", "") == groupCode
+    }
+
+    fun getPendingRequestGroupCode(): String? = prefs.getString("pending_request_group_code", null)
+
+    fun getPendingRequestGroupName(): String = prefs.getString("pending_request_group_name", "") ?: ""
+
+    fun createGroupInstant(
+        groupName: String,
+        profile: UserProfile,
+        isPublic: Boolean = true,
+        requiresApproval: Boolean = true
+    ): Pair<String, String> {
+        val code = "${Random.nextInt(1000, 9999)}"
         val cleanName = groupName.ifBlank { "مجموعة الفجر" }
         prefs.edit()
             .putString("group_code", code)
             .putString("group_name", cleanName)
+            .putString("admin_group_code", code)
+            .remove("pending_request_group_code")
+            .remove("pending_request_group_name")
             .apply()
 
         if (isFirebaseAvailable) {
             try {
                 val db = FirebaseDatabase.getInstance().reference
-                db.child("groups").child(code).child("name").setValue(cleanName).await()
+                db.child("groups").child(code).child("name").setValue(cleanName)
+                db.child("groups").child(code).child("adminUid").setValue(profile.userId)
+
+                val publicData = mapOf(
+                    "groupCode" to code,
+                    "groupName" to cleanName,
+                    "zone" to profile.zone,
+                    "adminUid" to profile.userId,
+                    "adminName" to profile.name,
+                    "memberCount" to 1,
+                    "totalStars" to profile.prayerBalance,
+                    "requiresApproval" to requiresApproval,
+                    "isPublic" to isPublic
+                )
+                db.child("public_groups").child(code).setValue(publicData)
             } catch (_: Exception) {
             }
+        } else {
+            val current = localPublicGroupsFlow.value.toMutableList()
+            current.add(
+                0,
+                PublicGroupInfo(
+                    groupCode = code,
+                    groupName = cleanName,
+                    zone = profile.zone,
+                    adminUid = profile.userId,
+                    adminName = profile.name,
+                    memberCount = 1,
+                    totalStars = profile.prayerBalance,
+                    requiresApproval = requiresApproval,
+                    isPublic = isPublic
+                )
+            )
+            localPublicGroupsFlow.value = current
         }
-        syncMemberToGroup(code, profile, WakeStatus.SLEEPING, "")
+
+        syncMemberToGroup(code, profile, WakeStatus.SLEEPING, "", isAdmin = true)
         return code to cleanName
     }
 
-    suspend fun joinGroup(groupCode: String, profile: UserProfile): Pair<String, String> {
-        val code = groupCode.trim().uppercase(Locale.US).ifBlank { "FAJR-88" }
+    suspend fun joinGroupByCodeInstant(groupCode: String, profile: UserProfile): Pair<String, String> {
+        val code = groupCode.filter { it.isDigit() }.ifBlank { "4821" }
         var resolvedName = "مجموعة $code"
 
         if (isFirebaseAvailable) {
             try {
                 val db = FirebaseDatabase.getInstance().reference
-                val snap = db.child("groups").child(code).child("name").get().await()
-                val remoteName = snap.getValue(String::class.java)
+                val snap = withTimeoutOrNull(1800L) {
+                    db.child("groups").child(code).child("name").get().await()
+                }
+                val remoteName = snap?.getValue(String::class.java)
                 if (!remoteName.isNullOrBlank()) {
                     resolvedName = remoteName
                 }
             } catch (_: Exception) {
+            }
+        } else {
+            localPublicGroupsFlow.value.find { it.groupCode == code }?.let {
+                resolvedName = it.groupName
             }
         }
 
         prefs.edit()
             .putString("group_code", code)
             .putString("group_name", resolvedName)
+            .remove("pending_request_group_code")
+            .remove("pending_request_group_name")
             .apply()
 
-        syncMemberToGroup(code, profile, WakeStatus.SLEEPING, "")
+        syncMemberToGroup(code, profile, WakeStatus.SLEEPING, "", isAdmin = false)
+        incrementPublicGroupStats(code, memberDelta = 1, starsDelta = profile.prayerBalance)
         return code to resolvedName
+    }
+
+    fun requestJoinPublicGroup(group: PublicGroupInfo, profile: UserProfile): Boolean {
+        if (!group.requiresApproval) {
+            prefs.edit()
+                .putString("group_code", group.groupCode)
+                .putString("group_name", group.groupName)
+                .remove("pending_request_group_code")
+                .remove("pending_request_group_name")
+                .apply()
+            syncMemberToGroup(group.groupCode, profile, WakeStatus.SLEEPING, "", isAdmin = false)
+            incrementPublicGroupStats(group.groupCode, memberDelta = 1, starsDelta = profile.prayerBalance)
+            return true
+        }
+
+        prefs.edit()
+            .putString("pending_request_group_code", group.groupCode)
+            .putString("pending_request_group_name", group.groupName)
+            .apply()
+
+        if (isFirebaseAvailable) {
+            try {
+                val reqData = mapOf(
+                    "userId" to profile.userId,
+                    "name" to profile.name,
+                    "age" to profile.age,
+                    "gender" to profile.gender.name,
+                    "avatarId" to profile.avatarId,
+                    "zone" to profile.zone,
+                    "prayerBalance" to profile.prayerBalance,
+                    "status" to "PENDING"
+                )
+                FirebaseDatabase.getInstance().reference
+                    .child("join_requests")
+                    .child(group.groupCode)
+                    .child(profile.userId)
+                    .setValue(reqData)
+            } catch (_: Exception) {
+            }
+        } else {
+            val list = localJoinRequestsFlow.value.toMutableList()
+            if (list.none { it.userId == profile.userId }) {
+                list.add(
+                    JoinRequest(
+                        userId = profile.userId,
+                        name = profile.name,
+                        age = profile.age,
+                        gender = profile.gender,
+                        avatarId = profile.avatarId,
+                        zone = profile.zone,
+                        prayerBalance = profile.prayerBalance,
+                        status = "PENDING"
+                    )
+                )
+                localJoinRequestsFlow.value = list
+            }
+        }
+        return false
+    }
+
+    fun observeJoinRequests(groupCode: String): Flow<List<JoinRequest>> {
+        if (!isFirebaseAvailable) {
+            return localJoinRequestsFlow
+        }
+        return callbackFlow {
+            val ref = FirebaseDatabase.getInstance().reference
+                .child("join_requests")
+                .child(groupCode)
+
+            val listener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    val list = mutableListOf<JoinRequest>()
+                    for (child in snapshot.children) {
+                        val status = child.child("status").getValue(String::class.java) ?: "PENDING"
+                        if (status == "PENDING") {
+                            list.add(
+                                JoinRequest(
+                                    userId = child.key ?: "",
+                                    name = child.child("name").getValue(String::class.java) ?: "مستخدم",
+                                    age = child.child("age").getValue(String::class.java) ?: "",
+                                    gender = UserGender.entries.find {
+                                        it.name == (child.child("gender").getValue(String::class.java) ?: "")
+                                    } ?: UserGender.UNSPECIFIED,
+                                    avatarId = child.child("avatarId").getValue(String::class.java) ?: AvatarOption.MOSQUE.id,
+                                    zone = child.child("zone").getValue(String::class.java) ?: "حي السلام",
+                                    prayerBalance = child.child("prayerBalance").getValue(Int::class.java) ?: 0,
+                                    status = status
+                                )
+                            )
+                        }
+                    }
+                    trySend(list)
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    trySend(emptyList())
+                }
+            }
+            ref.addValueEventListener(listener)
+            awaitClose { ref.removeEventListener(listener) }
+        }
+    }
+
+    fun observeMyMembershipApproval(groupCode: String, userId: String): Flow<Boolean> {
+        if (!isFirebaseAvailable) {
+            return MutableStateFlow(false)
+        }
+        return callbackFlow {
+            val ref = FirebaseDatabase.getInstance().reference
+                .child("groups")
+                .child(groupCode)
+                .child("members")
+                .child(userId)
+
+            val listener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    trySend(snapshot.exists())
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    trySend(false)
+                }
+            }
+            ref.addValueEventListener(listener)
+            awaitClose { ref.removeEventListener(listener) }
+        }
+    }
+
+    fun completeApprovedJoin(groupCode: String, groupName: String) {
+        prefs.edit()
+            .putString("group_code", groupCode)
+            .putString("group_name", groupName.ifBlank { "مجموعة $groupCode" })
+            .remove("pending_request_group_code")
+            .remove("pending_request_group_name")
+            .apply()
+    }
+
+    fun approveJoinRequest(groupCode: String, request: JoinRequest) {
+        if (isFirebaseAvailable) {
+            try {
+                val db = FirebaseDatabase.getInstance().reference
+                val memberData = mapOf(
+                    "name" to request.name,
+                    "age" to request.age,
+                    "gender" to request.gender.name,
+                    "avatarId" to request.avatarId,
+                    "zone" to request.zone,
+                    "status" to WakeStatus.SLEEPING.name,
+                    "wakeTime" to "",
+                    "prayerBalance" to request.prayerBalance,
+                    "streak" to 0,
+                    "isAdmin" to false
+                )
+                db.child("groups").child(groupCode).child("members").child(request.userId).setValue(memberData)
+                db.child("join_requests").child(groupCode).child(request.userId).removeValue()
+                incrementPublicGroupStats(groupCode, memberDelta = 1, starsDelta = request.prayerBalance)
+            } catch (_: Exception) {
+            }
+        } else {
+            localJoinRequestsFlow.value = localJoinRequestsFlow.value.filterNot { it.userId == request.userId }
+            val updatedMembers = localMembersFlow.value.toMutableList()
+            updatedMembers.add(
+                GroupMember(
+                    id = request.userId,
+                    name = request.name,
+                    age = request.age,
+                    gender = request.gender,
+                    avatarId = request.avatarId,
+                    zone = request.zone,
+                    status = WakeStatus.SLEEPING,
+                    prayerBalance = request.prayerBalance
+                )
+            )
+            localMembersFlow.value = updatedMembers
+        }
+    }
+
+    fun rejectJoinRequest(groupCode: String, userId: String) {
+        if (isFirebaseAvailable) {
+            try {
+                FirebaseDatabase.getInstance().reference
+                    .child("join_requests")
+                    .child(groupCode)
+                    .child(userId)
+                    .removeValue()
+            } catch (_: Exception) {
+            }
+        } else {
+            localJoinRequestsFlow.value = localJoinRequestsFlow.value.filterNot { it.userId == userId }
+        }
+    }
+
+    fun removeMemberByAdmin(groupCode: String, memberId: String) {
+        if (isFirebaseAvailable) {
+            try {
+                FirebaseDatabase.getInstance().reference
+                    .child("groups")
+                    .child(groupCode)
+                    .child("members")
+                    .child(memberId)
+                    .removeValue()
+                incrementPublicGroupStats(groupCode, memberDelta = -1, starsDelta = 0)
+            } catch (_: Exception) {
+            }
+        } else {
+            localMembersFlow.value = localMembersFlow.value.filterNot { it.id == memberId }
+        }
+    }
+
+    fun observePublicGroups(): Flow<List<PublicGroupInfo>> {
+        if (!isFirebaseAvailable) {
+            return localPublicGroupsFlow
+        }
+        return callbackFlow {
+            val ref = FirebaseDatabase.getInstance().reference.child("public_groups")
+            val listener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    val list = mutableListOf<PublicGroupInfo>()
+                    for (child in snapshot.children) {
+                        val isPublic = child.child("isPublic").getValue(Boolean::class.java) ?: true
+                        if (isPublic) {
+                            list.add(
+                                PublicGroupInfo(
+                                    groupCode = child.child("groupCode").getValue(String::class.java) ?: (child.key ?: ""),
+                                    groupName = child.child("groupName").getValue(String::class.java) ?: "مجموعة الفجر",
+                                    zone = child.child("zone").getValue(String::class.java) ?: "غير محدد",
+                                    adminUid = child.child("adminUid").getValue(String::class.java) ?: "",
+                                    adminName = child.child("adminName").getValue(String::class.java) ?: "المدير",
+                                    memberCount = child.child("memberCount").getValue(Int::class.java) ?: 1,
+                                    totalStars = child.child("totalStars").getValue(Int::class.java) ?: 0,
+                                    requiresApproval = child.child("requiresApproval").getValue(Boolean::class.java) ?: true,
+                                    isPublic = true
+                                )
+                            )
+                        }
+                    }
+                    if (list.isEmpty()) {
+                        trySend(defaultDemoPublicGroups())
+                    } else {
+                        trySend(list)
+                    }
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    trySend(defaultDemoPublicGroups())
+                }
+            }
+            ref.addValueEventListener(listener)
+            awaitClose { ref.removeEventListener(listener) }
+        }
     }
 
     fun leaveGroup() {
         prefs.edit()
             .remove("group_code")
             .remove("group_name")
+            .remove("admin_group_code")
+            .remove("pending_request_group_code")
+            .remove("pending_request_group_name")
             .apply()
     }
 
@@ -169,6 +489,7 @@ class FajrRepository(context: Context) {
                         val wakeTime = child.child("wakeTime").getValue(String::class.java) ?: ""
                         val balance = child.child("prayerBalance").getValue(Int::class.java) ?: 0
                         val streak = child.child("streak").getValue(Int::class.java) ?: 0
+                        val isAdmin = child.child("isAdmin").getValue(Boolean::class.java) ?: false
 
                         list.add(
                             GroupMember(
@@ -182,7 +503,8 @@ class FajrRepository(context: Context) {
                                 status = WakeStatus.entries.find { it.name == statusStr } ?: WakeStatus.SLEEPING,
                                 wakeTime = wakeTime,
                                 prayerBalance = balance,
-                                streak = streak
+                                streak = streak,
+                                isAdmin = isAdmin
                             )
                         )
                     }
@@ -216,6 +538,7 @@ class FajrRepository(context: Context) {
             currentStreak = updatedStreak
         )
         saveProfile(updatedProfile)
+        incrementPublicGroupStats(groupCode, memberDelta = 0, starsDelta = 1)
 
         if (isFirebaseAvailable) {
             try {
@@ -224,23 +547,25 @@ class FajrRepository(context: Context) {
                     .child(groupCode)
                     .child("members")
 
-                val snapshot = membersRef.get().await()
-                for (child in snapshot.children) {
-                    val id = child.key ?: continue
-                    val zone = child.child("zone").getValue(String::class.java) ?: ""
-                    val status = child.child("status").getValue(String::class.java) ?: WakeStatus.SLEEPING.name
+                val snapshot = withTimeoutOrNull(2000L) { membersRef.get().await() }
+                if (snapshot != null) {
+                    for (child in snapshot.children) {
+                        val id = child.key ?: continue
+                        val zone = child.child("zone").getValue(String::class.java) ?: ""
+                        val status = child.child("status").getValue(String::class.java) ?: WakeStatus.SLEEPING.name
 
-                    if (id == currentUser.userId) {
-                        membersRef.child(id).updateChildren(
-                            mapOf(
-                                "status" to WakeStatus.AWAKE.name,
-                                "wakeTime" to nowTime,
-                                "prayerBalance" to updatedBalance,
-                                "streak" to updatedStreak
+                        if (id == currentUser.userId) {
+                            membersRef.child(id).updateChildren(
+                                mapOf(
+                                    "status" to WakeStatus.AWAKE.name,
+                                    "wakeTime" to nowTime,
+                                    "prayerBalance" to updatedBalance,
+                                    "streak" to updatedStreak
+                                )
                             )
-                        ).await()
-                    } else if (status == WakeStatus.SLEEPING.name && (targetZone == null || zone == targetZone)) {
-                        membersRef.child(id).child("status").setValue(WakeStatus.RINGING.name).await()
+                        } else if (status == WakeStatus.SLEEPING.name && (targetZone == null || zone == targetZone)) {
+                            membersRef.child(id).child("status").setValue(WakeStatus.RINGING.name)
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -267,6 +592,7 @@ class FajrRepository(context: Context) {
         val updatedBalance = currentUser.prayerBalance + 1
         val updatedProfile = currentUser.copy(prayerBalance = updatedBalance)
         saveProfile(updatedProfile)
+        incrementPublicGroupStats(groupCode, memberDelta = 0, starsDelta = 1)
 
         if (isFirebaseAvailable) {
             try {
@@ -280,7 +606,7 @@ class FajrRepository(context: Context) {
                             "status" to WakeStatus.PRAYED.name,
                             "prayerBalance" to updatedBalance
                         )
-                    ).await()
+                    )
             } catch (_: Exception) {
             }
         } else {
@@ -302,6 +628,7 @@ class FajrRepository(context: Context) {
             currentStreak = updatedStreak
         )
         saveProfile(updatedProfile)
+        incrementPublicGroupStats(groupCode, memberDelta = 0, starsDelta = 1)
 
         if (isFirebaseAvailable) {
             try {
@@ -317,7 +644,7 @@ class FajrRepository(context: Context) {
                             "prayerBalance" to updatedBalance,
                             "streak" to updatedStreak
                         )
-                    ).await()
+                    )
             } catch (_: Exception) {
             }
         } else {
@@ -339,11 +666,35 @@ class FajrRepository(context: Context) {
         localMembersFlow.value = buildLocalListWithCurrentUser(currentUser, defaultDemoMembers())
     }
 
-    private suspend fun syncMemberToGroup(
+    private fun incrementPublicGroupStats(groupCode: String, memberDelta: Int, starsDelta: Int) {
+        if (!isFirebaseAvailable) return
+        try {
+            val ref = FirebaseDatabase.getInstance().reference
+                .child("public_groups")
+                .child(groupCode)
+
+            ref.runTransaction(object : Transaction.Handler {
+                override fun doTransaction(currentData: MutableData): Transaction.Result {
+                    if (currentData.value == null) return Transaction.success(currentData)
+                    val curMembers = currentData.child("memberCount").getValue(Int::class.java) ?: 1
+                    val curStars = currentData.child("totalStars").getValue(Int::class.java) ?: 0
+                    currentData.child("memberCount").value = (curMembers + memberDelta).coerceAtLeast(1)
+                    currentData.child("totalStars").value = (curStars + starsDelta).coerceAtLeast(0)
+                    return Transaction.success(currentData)
+                }
+
+                override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {}
+            })
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun syncMemberToGroup(
         groupCode: String,
         profile: UserProfile,
         status: WakeStatus,
-        wakeTime: String
+        wakeTime: String,
+        isAdmin: Boolean
     ) {
         if (isFirebaseAvailable) {
             try {
@@ -356,7 +707,8 @@ class FajrRepository(context: Context) {
                     "status" to status.name,
                     "wakeTime" to wakeTime,
                     "prayerBalance" to profile.prayerBalance,
-                    "streak" to profile.currentStreak
+                    "streak" to profile.currentStreak,
+                    "isAdmin" to isAdmin
                 )
                 FirebaseDatabase.getInstance().reference
                     .child("groups")
@@ -364,7 +716,6 @@ class FajrRepository(context: Context) {
                     .child("members")
                     .child(profile.userId)
                     .setValue(data)
-                    .await()
             } catch (_: Exception) {
             }
         } else {
@@ -376,6 +727,7 @@ class FajrRepository(context: Context) {
         user: UserProfile,
         existing: List<GroupMember>
     ): List<GroupMember> {
+        val code = getSavedGroupCode() ?: ""
         val me = GroupMember(
             id = user.userId,
             name = "${user.name.ifBlank { "أنت" }} (أنت)",
@@ -386,17 +738,25 @@ class FajrRepository(context: Context) {
             zone = user.zone,
             status = WakeStatus.SLEEPING,
             prayerBalance = user.prayerBalance,
-            streak = user.currentStreak
+            streak = user.currentStreak,
+            isAdmin = isGroupAdmin(code)
         )
         val others = existing.filter { it.id != user.userId && !it.id.startsWith("local_user") }
         return listOf(me) + others
     }
 
     private fun defaultDemoMembers(): List<GroupMember> = listOf(
-        GroupMember("m2", "أحمد", "28", UserGender.MALE, AvatarOption.CRESCENT.id, "", "حي السلام", WakeStatus.AWAKE, "05:10", 24, 6),
-        GroupMember("m3", "خالد", "32", UserGender.MALE, AvatarOption.MOSQUE.id, "", "حي السلام", WakeStatus.SLEEPING, "", 19, 3),
-        GroupMember("m4", "عمر", "24", UserGender.MALE, AvatarOption.LANTERN.id, "", "حي النور", WakeStatus.PRAYED, "05:08", 41, 14),
-        GroupMember("m5", "يوسف", "35", UserGender.MALE, AvatarOption.BOOK.id, "", "حي النور", WakeStatus.SLEEPING, "", 15, 2),
-        GroupMember("m6", "بلال", "29", UserGender.MALE, AvatarOption.SUNRISE.id, "", "وسط المدينة", WakeStatus.AWAKE, "05:12", 33, 9)
+        GroupMember("m2", "أحمد", "28", UserGender.MALE, AvatarOption.CRESCENT.id, "", "حي السلام", WakeStatus.AWAKE, "05:10", 24, 6, true),
+        GroupMember("m3", "خالد", "32", UserGender.MALE, AvatarOption.MOSQUE.id, "", "حي السلام", WakeStatus.SLEEPING, "", 19, 3, false),
+        GroupMember("m4", "عمر", "24", UserGender.MALE, AvatarOption.LANTERN.id, "", "حي النور", WakeStatus.PRAYED, "05:08", 41, 14, false),
+        GroupMember("m5", "يوسف", "35", UserGender.MALE, AvatarOption.BOOK.id, "", "حي النور", WakeStatus.SLEEPING, "", 15, 2, false),
+        GroupMember("m6", "بلال", "29", UserGender.MALE, AvatarOption.SUNRISE.id, "", "وسط المدينة", WakeStatus.AWAKE, "05:12", 33, 9, false)
+    )
+
+    private fun defaultDemoPublicGroups(): List<PublicGroupInfo> = listOf(
+        PublicGroupInfo("4821", "شباب مسجد النور", "حي السلام", "m2", "أحمد", 18, 420, true, true),
+        PublicGroupInfo("7310", "فرسان الفجر", "حي النور", "m4", "عمر", 24, 585, false, true),
+        PublicGroupInfo("1904", "أهل الخير والتقوى", "وسط المدينة", "m6", "بلال", 12, 290, true, true),
+        PublicGroupInfo("6520", "عائلة الهدى", "حي السلام", "m3", "خالد", 8, 175, true, true)
     )
 }
