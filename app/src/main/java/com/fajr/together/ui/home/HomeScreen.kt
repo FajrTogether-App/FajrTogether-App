@@ -9,8 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -86,7 +84,6 @@ fun HomeScreen(
         }
     }
 
-    // شاشة المسألة الحسابية لتأكيد الاستيقاظ عند استقبال التنبيه
     state.activeMathChallenge?.let { challenge ->
         MathWakeUpVerificationDialog(
             challenge = challenge,
@@ -139,9 +136,7 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             IconButton(
                                 onClick = {
-                                    val shareText = "انضم معنا في تطبيق «لنصلي الفجر»!
-اسم المجموعة: ${state.groupName}
-رمز الانضمام: ${state.groupCode}"
+                                    val shareText = "انضم معنا في تطبيق «لنصلي الفجر»!\nاسم المجموعة: ${state.groupName}\nرمز الانضمام: ${state.groupCode}"
                                     val intent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, shareText)
@@ -191,21 +186,18 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    // تغيير أيقونة التطبيق
                     IconButton(onClick = { showIconPickerDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.Apps,
                             contentDescription = "تغيير أيقونة التطبيق"
                         )
                     }
-                    // تعديل الملف الشخصي
                     IconButton(onClick = onEditProfile) {
                         Icon(
                             imageVector = Icons.Default.AccountCircle,
                             contentDescription = "الملف الشخصي"
                         )
                     }
-                    // الأسس القانونية
                     IconButton(onClick = onOpenLegal) {
                         Icon(
                             imageVector = Icons.Default.Gavel,
@@ -226,9 +218,7 @@ fun HomeScreen(
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // بطاقة الرصيد الشخصي والسلسلة
             UserBalanceCard(
-                userName = state.userProfile.name,
                 balance = state.userProfile.prayerBalance,
                 streak = state.userProfile.currentStreak,
                 isCloudConnected = state.isCloudConnected,
@@ -239,7 +229,6 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // شريط المناطق يظهر تلقائياً عند زيادة عدد الأعضاء
             if (state.isAutoSplitActive) {
                 ZoneFilterBar(
                     zones = state.availableZones,
@@ -256,7 +245,6 @@ fun HomeScreen(
                 "أيقظ المجموعة"
             }
 
-            // الزر الدائري الرئيسي
             WakeUpActionButton(
                 isAwake = state.isCurrentUserAwake,
                 isPrayed = state.isCurrentUserPrayed,
@@ -264,7 +252,6 @@ fun HomeScreen(
                 onClick = { viewModel.wakeUpAndAlertGroup() }
             )
 
-            // زر "أتممت الصلاة" يظهر فور استيقاظ المستخدم لتأكيد إتمام صلاة الفجر
             if (state.isCurrentUserAwake && !state.isCurrentUserPrayed) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Button(
@@ -335,7 +322,6 @@ fun HomeScreen(
 
 @Composable
 private fun UserBalanceCard(
-    userName: String,
     balance: Int,
     streak: Int,
     isCloudConnected: Boolean,
@@ -386,7 +372,6 @@ private fun UserBalanceCard(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // زر تجربة استقبال رنين + مسألة حسابية
                 TextButton(
                     onClick = onTestAlarm,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -421,7 +406,7 @@ private fun MathWakeUpVerificationDialog(
     onSubmit: () -> Unit
 ) {
     Dialog(
-        onDismissRequest = { /* لا يُغلق إلا بحل المسألة الحسابية */ },
+        onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
     ) {
         Card(
@@ -448,8 +433,7 @@ private fun MathWakeUpVerificationDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "أحد أعضاء مجموعتك يوقظك الآن.
-حلّ المسألة الحسابية لتأكيد استيقاظك:",
+                    text = "أحد أعضاء مجموعتك يوقظك الآن.\nحلّ المسألة الحسابية لتأكيد استيقاظك:",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
@@ -724,12 +708,9 @@ private fun WakeUpActionButton(
     }
 
     val buttonText = when {
-        isPrayed -> "تقبل الله
-صلاتك 🕌"
-        isAwake -> "تم إرسال التنبيه
-للمجموعة"
-        else -> "أنا مستيقظ
-$actionLabel"
+        isPrayed -> "تقبل الله\nصلاتك 🕌"
+        isAwake -> "تم إرسال التنبيه\nللمجموعة"
+        else -> "أنا مستيقظ\n$actionLabel"
     }
 
     Surface(

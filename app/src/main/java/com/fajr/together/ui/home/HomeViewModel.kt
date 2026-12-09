@@ -173,7 +173,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         updateProfileOnly(updated)
     }
 
-    // زر الاستيقاظ وإرسال التنبيه للمجموعة (أو المنطقة المحددة)
     fun wakeUpAndAlertGroup() {
         viewModelScope.launch {
             val state = _uiState.value
@@ -197,7 +196,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // زر "أتممت الصلاة" لتأكيد إتمام صلاة الفجر وزيادة الرصيد
     fun confirmPrayerCompleted() {
         viewModelScope.launch {
             val state = _uiState.value
@@ -214,7 +212,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // محاكاة استلام تنبيه إيقاظ مع مسألة حسابية للاختبار الفوري على الهاتف
     fun triggerIncomingWakeUpTest() {
         _uiState.update {
             it.copy(

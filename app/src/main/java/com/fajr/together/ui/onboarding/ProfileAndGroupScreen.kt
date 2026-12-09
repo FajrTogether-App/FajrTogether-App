@@ -1,6 +1,7 @@
 package com.fajr.together.ui.onboarding
 
 import android.Manifest
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.graphics.BitmapFactory
 import com.fajr.together.data.AvatarOption
 import com.fajr.together.data.UserGender
 import com.fajr.together.data.UserProfile
@@ -105,7 +105,6 @@ fun ProfileAndGroupScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // قسم الصورة الشخصية / الأفاتار
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -123,7 +122,6 @@ fun ProfileAndGroupScreen(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // معاينة الصورة الحالية
                     Box(
                         modifier = Modifier
                             .size(84.dp)
@@ -180,7 +178,6 @@ fun ProfileAndGroupScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // شريط الرموز الجاهزة
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -202,7 +199,6 @@ fun ProfileAndGroupScreen(
                 }
             }
 
-            // بيانات المستخدم الأساسية
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -290,7 +286,6 @@ fun ProfileAndGroupScreen(
                 }
             }
 
-            // اختيار المجموعة (يظهر عند الإعداد الأول أو تغيير المجموعة)
             if (!isEditingProfileOnly) {
                 Card(
                     shape = RoundedCornerShape(16.dp),

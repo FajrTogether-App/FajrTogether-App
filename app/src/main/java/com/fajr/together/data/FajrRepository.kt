@@ -81,7 +81,6 @@ class FajrRepository(context: Context) {
             .putInt("profile_streak", finalProfile.currentStreak)
             .apply()
 
-        // تحديث عضو المستخدم في الوضع المحلي أو السحابي
         val currentGroupCode = getSavedGroupCode()
         if (!currentGroupCode.isNullOrBlank()) {
             syncMemberToGroup(currentGroupCode, finalProfile, WakeStatus.SLEEPING, "")

@@ -15,12 +15,10 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
-        <!-- النشاط الرئيسي الأساسي (غير مُصدّر مباشرة لتعمل الأسماء البديلة للأيقونات بسلاسة) -->
         <activity
             android:name=".MainActivity"
             android:exported="true" />
 
-        <!-- الأيقونة 1 (الافتراضية): الهلال الذهبي -->
         <activity-alias
             android:name=".LauncherCrescent"
             android:enabled="true"
@@ -34,7 +32,6 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- الأيقونة 2: المسجد المبارك -->
         <activity-alias
             android:name=".LauncherMosque"
             android:enabled="false"
@@ -48,7 +45,6 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- الأيقونة 3: شمس الفجر -->
         <activity-alias
             android:name=".LauncherSunrise"
             android:enabled="false"
@@ -62,7 +58,6 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- الأيقونة 4: المسبحة والسكينة -->
         <activity-alias
             android:name=".LauncherNight"
             android:enabled="false"

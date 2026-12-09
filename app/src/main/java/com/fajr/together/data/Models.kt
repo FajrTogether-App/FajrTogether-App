@@ -1,10 +1,10 @@
 package com.fajr.together.data
 
 enum class WakeStatus {
-    SLEEPING,   // نائم
-    RINGING,    // يتم إيقاظه الآن (تظهر له المسألة الحسابية)
-    AWAKE,      // استيقظ وتجاوز المسألة الحسابية
-    PRAYED      // أتمّ صلاة الفجر
+    SLEEPING,
+    RINGING,
+    AWAKE,
+    PRAYED
 }
 
 enum class UserGender(val label: String) {
