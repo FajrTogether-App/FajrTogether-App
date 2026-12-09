@@ -1,13 +1,17 @@
-name: Build FajrTogether APK
+name: Build & Release FajrTogether APK
 
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    name: Build FajrTogether v1.1.1 #${{ github.run_number }}
+    name: Build FajrTogether #${{ github.run_number }}
     runs-on: ubuntu-latest
 
     steps:
@@ -39,6 +43,12 @@ jobs:
             echo "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ github.workspace }}/app/google-services.json"
           fi
 
+      - name: Extract Version Name
+        id: ver
+        run: |
+          VER=$(grep 'versionName' app/build.gradle.kts | head -n1 | cut -d'"' -f2)
+          echo "version=$VER" >> $GITHUB_OUTPUT
+
       - name: Build Debug & Release APKs
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -48,15 +58,24 @@ jobs:
 
       - name: Prepare APK Artifacts
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk FajrTogether-v1.1.1-debug.apk
+          VER="${{ steps.ver.outputs.version }}"
+          cp app/build/outputs/apk/debug/app-debug.apk "FajrTogether-v${VER}-debug.apk"
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk FajrTogether-v1.1.1-release.apk
+            cp app/build/outputs/apk/release/app-release.apk "FajrTogether-v${VER}-release.apk"
           elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp app/build/outputs/apk/release/app-release-unsigned.apk FajrTogether-v1.1.1-release-unsigned.apk
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "FajrTogether-v${VER}-release-unsigned.apk"
           fi
 
-      - name: Upload APKs
+      - name: Upload APKs to Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: FajrTogether-v1.1.1-apks
-          path: FajrTogether-v1.1.1-*.apk
+          name: FajrTogether-v${{ steps.ver.outputs.version }}-apks
+          path: FajrTogether-v*.apk
+
+      - name: Publish GitHub Release automatically on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "لنصلي الفجر ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: FajrTogether-v*.apk
