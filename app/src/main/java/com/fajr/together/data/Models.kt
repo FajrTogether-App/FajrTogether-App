@@ -91,3 +91,30 @@ data class MathChallenge(
     val questionText: String
         get() = "$num1 $operator $num2 = ؟"
 }
+
+data class DiagnosticReport(
+    val firebaseInitialized: Boolean = false,
+    val databaseUrl: String = "غير متوفر",
+    val authSignedIn: Boolean = false,
+    val authUid: String = "لا يوجد",
+    val authError: String = "",
+    val dbSocketConnected: Boolean = false,
+    val readTestOk: Boolean = false,
+    val readTestDetails: String = "",
+    val writeTestOk: Boolean = false,
+    val writeTestDetails: String = "",
+    val groupCode: String = "",
+    val publicGroupsCount: Int = 0
+) {
+    fun toShareableText(): String = buildString {
+        appendLine("=== تقرير تشخيص لنصلي الفجر ===")
+        appendLine("1. تهيئة Firebase: ${if (firebaseInitialized) "✅ ناجحة" else "❌ فاشلة"}")
+        appendLine("2. رابط قاعدة البيانات: $databaseUrl")
+        appendLine("3. المصادقة المجهولة (Auth): ${if (authSignedIn) "✅ مسجّل ($authUid)" else "❌ فاشلة ($authError)"}")
+        appendLine("4. اتصال الخادم الحي (.info/connected): ${if (dbSocketConnected) "✅ متصل" else "❌ غير متصل"}")
+        appendLine("5. اختبار القراءة (Read): ${if (readTestOk) "✅ ناجح" else "❌ فاشل"} ($readTestDetails)")
+        appendLine("6. اختبار الكتابة (Write): ${if (writeTestOk) "✅ ناجح" else "❌ فاشل"} ($writeTestDetails)")
+        appendLine("7. رمز المجموعة الحالية: ${groupCode.ifBlank { "لا يوجد" }}")
+        appendLine("8. عدد المجموعات العامة المقروءة: $publicGroupsCount")
+    }
+}

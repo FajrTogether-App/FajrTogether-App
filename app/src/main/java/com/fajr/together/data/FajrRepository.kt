@@ -33,7 +33,121 @@ class FajrRepository(context: Context) {
     private val localPublicGroupsFlow = MutableStateFlow(defaultDemoPublicGroups())
     private val localJoinRequestsFlow = MutableStateFlow<List<JoinRequest>>(emptyList())
 
-    fun isCloudConnected(): Boolean = isFirebaseAvailable
+    fun isCloudConnected(): Boolean {
+        if (!isFirebaseAvailable) return false
+        return try {
+            FirebaseAuth.getInstance().currentUser != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private suspend fun ensureAuthenticated(): Pair<String?, String> {
+        if (!isFirebaseAvailable) return null to "FirebaseApp غير مهيأ"
+        return try {
+            val auth = FirebaseAuth.getInstance()
+            val existing = auth.currentUser
+            if (existing != null) {
+                return existing.uid to ""
+            }
+            var errorMsg = "انتهت مهلة المصادقة (5 ثوانٍ)"
+            val res = withTimeoutOrNull(5000L) {
+                try {
+                    auth.signInAnonymously().await()
+                } catch (e: Exception) {
+                    errorMsg = e.localizedMessage ?: e.javaClass.simpleName
+                    null
+                }
+            }
+            val uid = res?.user?.uid
+            if (uid != null) uid to "" else null to errorMsg
+        } catch (e: Exception) {
+            null to (e.localizedMessage ?: e.javaClass.simpleName)
+        }
+    }
+
+    suspend fun runFullDiagnostics(): DiagnosticReport {
+        val code = getSavedGroupCode() ?: ""
+        if (!isFirebaseAvailable) {
+            return DiagnosticReport(
+                firebaseInitialized = false,
+                databaseUrl = "غير مهيأ (تحقق من google-services.json)",
+                groupCode = code
+            )
+        }
+
+        val app = try { FirebaseApp.getInstance() } catch (_: Exception) { null }
+        val dbUrl = app?.options?.databaseUrl ?: "افتراضي من google-services.json"
+
+        val (uid, authErr) = ensureAuthenticated()
+        val authOk = uid != null
+
+        var socketConnected = false
+        try {
+            val connSnap = withTimeoutOrNull(3000L) {
+                FirebaseDatabase.getInstance().getReference(".info/connected").get().await()
+            }
+            socketConnected = connSnap?.getValue(Boolean::class.java) == true
+        } catch (_: Exception) {
+        }
+
+        var readOk = false
+        var readMsg = ""
+        var groupsCount = 0
+        try {
+            val snap = withTimeoutOrNull(4000L) {
+                FirebaseDatabase.getInstance().reference.child("public_groups").get().await()
+            }
+            if (snap != null) {
+                readOk = true
+                groupsCount = snap.childrenCount.toInt()
+                readMsg = "تمت قراءة $groupsCount مجموعة"
+            } else {
+                readMsg = "انتهت مهلة القراءة أو رُفضت الصلاحية"
+            }
+        } catch (e: Exception) {
+            readMsg = e.localizedMessage ?: "خطأ في القراءة"
+        }
+
+        var writeOk = false
+        var writeMsg = ""
+        if (uid != null) {
+            try {
+                val pingRef = FirebaseDatabase.getInstance().reference
+                    .child("_diagnostics")
+                    .child(uid)
+                val res = withTimeoutOrNull(4000L) {
+                    pingRef.setValue(System.currentTimeMillis()).await()
+                    true
+                }
+                if (res == true) {
+                    writeOk = true
+                    writeMsg = "الكتابة السحابية تعمل بنجاح"
+                } else {
+                    writeMsg = "انتهت مهلة الكتابة"
+                }
+            } catch (e: Exception) {
+                writeMsg = e.localizedMessage ?: "رُفضت الكتابة (تحقق من Rules)"
+            }
+        } else {
+            writeMsg = "تخطّي الاختبار لفشل المصادقة"
+        }
+
+        return DiagnosticReport(
+            firebaseInitialized = true,
+            databaseUrl = dbUrl,
+            authSignedIn = authOk,
+            authUid = uid ?: "لا يوجد",
+            authError = authErr,
+            dbSocketConnected = socketConnected,
+            readTestOk = readOk,
+            readTestDetails = readMsg,
+            writeTestOk = writeOk,
+            writeTestDetails = writeMsg,
+            groupCode = code,
+            publicGroupsCount = groupsCount
+        )
+    }
 
     fun getSavedProfile(): UserProfile? {
         val name = prefs.getString("profile_name", null) ?: return null
@@ -61,22 +175,13 @@ class FajrRepository(context: Context) {
 
     suspend fun saveProfile(profile: UserProfile): UserProfile {
         var uid = profile.userId
-        if (isFirebaseAvailable && (uid.isBlank() || uid == "local_user_1" || uid.startsWith("user_"))) {
-            try {
-                val auth = FirebaseAuth.getInstance()
-                val current = auth.currentUser
-                if (current != null) {
-                    uid = current.uid
-                } else {
-                    val res = withTimeoutOrNull(2500L) { auth.signInAnonymously().await() }
-                    if (res?.user != null) {
-                        uid = res.user!!.uid
-                    }
-                }
-            } catch (_: Exception) {
-            }
+        val (authUid, _) = ensureAuthenticated()
+        if (!authUid.isNullOrBlank()) {
+            uid = authUid
         }
-        if (uid.isBlank()) uid = "user_${Random.nextInt(10000, 99999)}"
+        if (uid.isBlank() || uid == "local_user_1") {
+            uid = "user_${Random.nextInt(10000, 99999)}"
+        }
 
         val finalProfile = profile.copy(userId = uid)
         prefs.edit()
@@ -110,7 +215,7 @@ class FajrRepository(context: Context) {
 
     fun getPendingRequestGroupName(): String = prefs.getString("pending_request_group_name", "") ?: ""
 
-    fun createGroupInstant(
+    suspend fun createGroupInstant(
         groupName: String,
         profile: UserProfile,
         isPublic: Boolean = true,
@@ -126,24 +231,28 @@ class FajrRepository(context: Context) {
             .remove("pending_request_group_name")
             .apply()
 
-        if (isFirebaseAvailable) {
+        val (authUid, _) = ensureAuthenticated()
+        val effectiveUid = authUid ?: profile.userId
+
+        if (isFirebaseAvailable && authUid != null) {
             try {
                 val db = FirebaseDatabase.getInstance().reference
-                db.child("groups").child(code).child("name").setValue(cleanName)
-                db.child("groups").child(code).child("adminUid").setValue(profile.userId)
-
                 val publicData = mapOf(
                     "groupCode" to code,
                     "groupName" to cleanName,
                     "zone" to profile.zone,
-                    "adminUid" to profile.userId,
+                    "adminUid" to effectiveUid,
                     "adminName" to profile.name,
                     "memberCount" to 1,
                     "totalStars" to profile.prayerBalance,
                     "requiresApproval" to requiresApproval,
                     "isPublic" to isPublic
                 )
-                db.child("public_groups").child(code).setValue(publicData)
+                withTimeoutOrNull(4000L) {
+                    db.child("public_groups").child(code).setValue(publicData).await()
+                    db.child("groups").child(code).child("name").setValue(cleanName).await()
+                    db.child("groups").child(code).child("adminUid").setValue(effectiveUid).await()
+                }
             } catch (_: Exception) {
             }
         } else {
@@ -154,7 +263,7 @@ class FajrRepository(context: Context) {
                     groupCode = code,
                     groupName = cleanName,
                     zone = profile.zone,
-                    adminUid = profile.userId,
+                    adminUid = effectiveUid,
                     adminName = profile.name,
                     memberCount = 1,
                     totalStars = profile.prayerBalance,
@@ -165,7 +274,7 @@ class FajrRepository(context: Context) {
             localPublicGroupsFlow.value = current
         }
 
-        syncMemberToGroup(code, profile, WakeStatus.SLEEPING, "", isAdmin = true)
+        syncMemberToGroup(code, profile.copy(userId = effectiveUid), WakeStatus.SLEEPING, "", isAdmin = true)
         return code to cleanName
     }
 
@@ -173,15 +282,26 @@ class FajrRepository(context: Context) {
         val code = groupCode.filter { it.isDigit() }.ifBlank { "4821" }
         var resolvedName = "مجموعة $code"
 
-        if (isFirebaseAvailable) {
+        val (authUid, _) = ensureAuthenticated()
+        val effectiveUid = authUid ?: profile.userId
+
+        if (isFirebaseAvailable && authUid != null) {
             try {
                 val db = FirebaseDatabase.getInstance().reference
-                val snap = withTimeoutOrNull(1800L) {
+                val snap = withTimeoutOrNull(3500L) {
                     db.child("groups").child(code).child("name").get().await()
                 }
                 val remoteName = snap?.getValue(String::class.java)
                 if (!remoteName.isNullOrBlank()) {
                     resolvedName = remoteName
+                } else {
+                    val pubSnap = withTimeoutOrNull(2500L) {
+                        db.child("public_groups").child(code).child("groupName").get().await()
+                    }
+                    val pubName = pubSnap?.getValue(String::class.java)
+                    if (!pubName.isNullOrBlank()) {
+                        resolvedName = pubName
+                    }
                 }
             } catch (_: Exception) {
             }
@@ -198,12 +318,15 @@ class FajrRepository(context: Context) {
             .remove("pending_request_group_name")
             .apply()
 
-        syncMemberToGroup(code, profile, WakeStatus.SLEEPING, "", isAdmin = false)
+        syncMemberToGroup(code, profile.copy(userId = effectiveUid), WakeStatus.SLEEPING, "", isAdmin = false)
         incrementPublicGroupStats(code, memberDelta = 1, starsDelta = profile.prayerBalance)
         return code to resolvedName
     }
 
-    fun requestJoinPublicGroup(group: PublicGroupInfo, profile: UserProfile): Boolean {
+    suspend fun requestJoinPublicGroup(group: PublicGroupInfo, profile: UserProfile): Boolean {
+        val (authUid, _) = ensureAuthenticated()
+        val effectiveUid = authUid ?: profile.userId
+
         if (!group.requiresApproval) {
             prefs.edit()
                 .putString("group_code", group.groupCode)
@@ -211,7 +334,7 @@ class FajrRepository(context: Context) {
                 .remove("pending_request_group_code")
                 .remove("pending_request_group_name")
                 .apply()
-            syncMemberToGroup(group.groupCode, profile, WakeStatus.SLEEPING, "", isAdmin = false)
+            syncMemberToGroup(group.groupCode, profile.copy(userId = effectiveUid), WakeStatus.SLEEPING, "", isAdmin = false)
             incrementPublicGroupStats(group.groupCode, memberDelta = 1, starsDelta = profile.prayerBalance)
             return true
         }
@@ -221,10 +344,10 @@ class FajrRepository(context: Context) {
             .putString("pending_request_group_name", group.groupName)
             .apply()
 
-        if (isFirebaseAvailable) {
+        if (isFirebaseAvailable && authUid != null) {
             try {
                 val reqData = mapOf(
-                    "userId" to profile.userId,
+                    "userId" to effectiveUid,
                     "name" to profile.name,
                     "age" to profile.age,
                     "gender" to profile.gender.name,
@@ -233,19 +356,22 @@ class FajrRepository(context: Context) {
                     "prayerBalance" to profile.prayerBalance,
                     "status" to "PENDING"
                 )
-                FirebaseDatabase.getInstance().reference
-                    .child("join_requests")
-                    .child(group.groupCode)
-                    .child(profile.userId)
-                    .setValue(reqData)
+                withTimeoutOrNull(3500L) {
+                    FirebaseDatabase.getInstance().reference
+                        .child("join_requests")
+                        .child(group.groupCode)
+                        .child(effectiveUid)
+                        .setValue(reqData)
+                        .await()
+                }
             } catch (_: Exception) {
             }
         } else {
             val list = localJoinRequestsFlow.value.toMutableList()
-            if (list.none { it.userId == profile.userId }) {
+            if (list.none { it.userId == effectiveUid }) {
                 list.add(
                     JoinRequest(
-                        userId = profile.userId,
+                        userId = effectiveUid,
                         name = profile.name,
                         age = profile.age,
                         gender = profile.gender,
@@ -266,6 +392,7 @@ class FajrRepository(context: Context) {
             return localJoinRequestsFlow
         }
         return callbackFlow {
+            ensureAuthenticated()
             val ref = FirebaseDatabase.getInstance().reference
                 .child("join_requests")
                 .child(groupCode)
@@ -309,11 +436,13 @@ class FajrRepository(context: Context) {
             return MutableStateFlow(false)
         }
         return callbackFlow {
+            val (authUid, _) = ensureAuthenticated()
+            val targetUid = authUid ?: userId
             val ref = FirebaseDatabase.getInstance().reference
                 .child("groups")
                 .child(groupCode)
                 .child("members")
-                .child(userId)
+                .child(targetUid)
 
             val listener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
@@ -415,6 +544,7 @@ class FajrRepository(context: Context) {
             return localPublicGroupsFlow
         }
         return callbackFlow {
+            ensureAuthenticated()
             val ref = FirebaseDatabase.getInstance().reference.child("public_groups")
             val listener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
@@ -437,15 +567,11 @@ class FajrRepository(context: Context) {
                             )
                         }
                     }
-                    if (list.isEmpty()) {
-                        trySend(defaultDemoPublicGroups())
-                    } else {
-                        trySend(list)
-                    }
+                    trySend(list)
                 }
 
                 override fun onCancelled(error: DatabaseError) {
-                    trySend(defaultDemoPublicGroups())
+                    trySend(emptyList())
                 }
             }
             ref.addValueEventListener(listener)
@@ -470,6 +596,8 @@ class FajrRepository(context: Context) {
         }
 
         return callbackFlow {
+            val (authUid, _) = ensureAuthenticated()
+            val myId = authUid ?: currentUser.userId
             val ref = FirebaseDatabase.getInstance().reference
                 .child("groups")
                 .child(groupCode)
@@ -494,11 +622,11 @@ class FajrRepository(context: Context) {
                         list.add(
                             GroupMember(
                                 id = id,
-                                name = if (id == currentUser.userId) "${currentUser.name} (أنت)" else name,
+                                name = if (id == myId) "${currentUser.name} (أنت)" else name,
                                 age = age,
                                 gender = UserGender.entries.find { it.name == genderStr } ?: UserGender.UNSPECIFIED,
                                 avatarId = avatarId,
-                                customPhotoUri = if (id == currentUser.userId) currentUser.customPhotoUri else "",
+                                customPhotoUri = if (id == myId) currentUser.customPhotoUri else "",
                                 zone = zone,
                                 status = WakeStatus.entries.find { it.name == statusStr } ?: WakeStatus.SLEEPING,
                                 wakeTime = wakeTime,
@@ -509,7 +637,23 @@ class FajrRepository(context: Context) {
                         )
                     }
                     if (list.isEmpty()) {
-                        trySend(buildLocalListWithCurrentUser(currentUser, defaultDemoMembers()))
+                        trySend(
+                            listOf(
+                                GroupMember(
+                                    id = myId,
+                                    name = "${currentUser.name.ifBlank { "أنت" }} (أنت)",
+                                    age = currentUser.age,
+                                    gender = currentUser.gender,
+                                    avatarId = currentUser.avatarId,
+                                    customPhotoUri = currentUser.customPhotoUri,
+                                    zone = currentUser.zone,
+                                    status = WakeStatus.SLEEPING,
+                                    prayerBalance = currentUser.prayerBalance,
+                                    streak = currentUser.currentStreak,
+                                    isAdmin = isGroupAdmin(groupCode)
+                                )
+                            )
+                        )
                     } else {
                         trySend(list)
                     }
@@ -533,11 +677,12 @@ class FajrRepository(context: Context) {
         val nowTime = SimpleDateFormat("HH:mm", Locale.US).format(Date())
         val updatedBalance = currentUser.prayerBalance + 1
         val updatedStreak = currentUser.currentStreak + 1
-        val updatedProfile = currentUser.copy(
-            prayerBalance = updatedBalance,
-            currentStreak = updatedStreak
+        val updatedProfile = saveProfile(
+            currentUser.copy(
+                prayerBalance = updatedBalance,
+                currentStreak = updatedStreak
+            )
         )
-        saveProfile(updatedProfile)
         incrementPublicGroupStats(groupCode, memberDelta = 0, starsDelta = 1)
 
         if (isFirebaseAvailable) {
@@ -547,14 +692,14 @@ class FajrRepository(context: Context) {
                     .child(groupCode)
                     .child("members")
 
-                val snapshot = withTimeoutOrNull(2000L) { membersRef.get().await() }
+                val snapshot = withTimeoutOrNull(2500L) { membersRef.get().await() }
                 if (snapshot != null) {
                     for (child in snapshot.children) {
                         val id = child.key ?: continue
                         val zone = child.child("zone").getValue(String::class.java) ?: ""
                         val status = child.child("status").getValue(String::class.java) ?: WakeStatus.SLEEPING.name
 
-                        if (id == currentUser.userId) {
+                        if (id == updatedProfile.userId) {
                             membersRef.child(id).updateChildren(
                                 mapOf(
                                     "status" to WakeStatus.AWAKE.name,
@@ -590,8 +735,7 @@ class FajrRepository(context: Context) {
 
     suspend fun markPrayerCompleted(groupCode: String, currentUser: UserProfile): UserProfile {
         val updatedBalance = currentUser.prayerBalance + 1
-        val updatedProfile = currentUser.copy(prayerBalance = updatedBalance)
-        saveProfile(updatedProfile)
+        val updatedProfile = saveProfile(currentUser.copy(prayerBalance = updatedBalance))
         incrementPublicGroupStats(groupCode, memberDelta = 0, starsDelta = 1)
 
         if (isFirebaseAvailable) {
@@ -600,7 +744,7 @@ class FajrRepository(context: Context) {
                     .child("groups")
                     .child(groupCode)
                     .child("members")
-                    .child(currentUser.userId)
+                    .child(updatedProfile.userId)
                     .updateChildren(
                         mapOf(
                             "status" to WakeStatus.PRAYED.name,
@@ -623,11 +767,12 @@ class FajrRepository(context: Context) {
         val nowTime = SimpleDateFormat("HH:mm", Locale.US).format(Date())
         val updatedBalance = currentUser.prayerBalance + 1
         val updatedStreak = currentUser.currentStreak + 1
-        val updatedProfile = currentUser.copy(
-            prayerBalance = updatedBalance,
-            currentStreak = updatedStreak
+        val updatedProfile = saveProfile(
+            currentUser.copy(
+                prayerBalance = updatedBalance,
+                currentStreak = updatedStreak
+            )
         )
-        saveProfile(updatedProfile)
         incrementPublicGroupStats(groupCode, memberDelta = 0, starsDelta = 1)
 
         if (isFirebaseAvailable) {
@@ -636,7 +781,7 @@ class FajrRepository(context: Context) {
                     .child("groups")
                     .child(groupCode)
                     .child("members")
-                    .child(currentUser.userId)
+                    .child(updatedProfile.userId)
                     .updateChildren(
                         mapOf(
                             "status" to WakeStatus.AWAKE.name,
@@ -747,16 +892,11 @@ class FajrRepository(context: Context) {
 
     private fun defaultDemoMembers(): List<GroupMember> = listOf(
         GroupMember("m2", "أحمد", "28", UserGender.MALE, AvatarOption.CRESCENT.id, "", "حي السلام", WakeStatus.AWAKE, "05:10", 24, 6, true),
-        GroupMember("m3", "خالد", "32", UserGender.MALE, AvatarOption.MOSQUE.id, "", "حي السلام", WakeStatus.SLEEPING, "", 19, 3, false),
-        GroupMember("m4", "عمر", "24", UserGender.MALE, AvatarOption.LANTERN.id, "", "حي النور", WakeStatus.PRAYED, "05:08", 41, 14, false),
-        GroupMember("m5", "يوسف", "35", UserGender.MALE, AvatarOption.BOOK.id, "", "حي النور", WakeStatus.SLEEPING, "", 15, 2, false),
-        GroupMember("m6", "بلال", "29", UserGender.MALE, AvatarOption.SUNRISE.id, "", "وسط المدينة", WakeStatus.AWAKE, "05:12", 33, 9, false)
+        GroupMember("m3", "خالد", "32", UserGender.MALE, AvatarOption.MOSQUE.id, "", "حي السلام", WakeStatus.SLEEPING, "", 19, 3, false)
     )
 
     private fun defaultDemoPublicGroups(): List<PublicGroupInfo> = listOf(
         PublicGroupInfo("4821", "شباب مسجد النور", "حي السلام", "m2", "أحمد", 18, 420, true, true),
-        PublicGroupInfo("7310", "فرسان الفجر", "حي النور", "m4", "عمر", 24, 585, false, true),
-        PublicGroupInfo("1904", "أهل الخير والتقوى", "وسط المدينة", "m6", "بلال", 12, 290, true, true),
-        PublicGroupInfo("6520", "عائلة الهدى", "حي السلام", "m3", "خالد", 8, 175, true, true)
+        PublicGroupInfo("7310", "فرسان الفجر", "حي النور", "m4", "عمر", 24, 585, false, true)
     )
 }

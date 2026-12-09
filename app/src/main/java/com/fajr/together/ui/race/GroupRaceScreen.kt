@@ -33,7 +33,6 @@ fun GroupRaceScreen(
     userZone: String,
     onBack: () -> Unit
 ) {
-    // 0: الأكثر نجوماً, 1: الأكثر أعضاءً, 2: الأعلى معدلاً
     var sortMode by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var onlyMyZone by remember { mutableStateOf(false) }

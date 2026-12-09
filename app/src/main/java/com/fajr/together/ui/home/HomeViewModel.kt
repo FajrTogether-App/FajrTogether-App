@@ -3,6 +3,7 @@ package com.fajr.together.ui.home
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.fajr.together.data.DiagnosticReport
 import com.fajr.together.data.FajrRepository
 import com.fajr.together.data.GroupMember
 import com.fajr.together.data.JoinRequest
@@ -38,7 +39,10 @@ data class HomeUiState(
     val activeMathChallenge: MathChallenge? = null,
     val mathAnswerInput: String = "",
     val mathErrorText: String? = null,
-    val members: List<GroupMember> = emptyList()
+    val members: List<GroupMember> = emptyList(),
+    val showDiagnostics: Boolean = false,
+    val isRunningDiagnostics: Boolean = false,
+    val diagnosticReport: DiagnosticReport? = null
 ) {
     val availableZones: List<String>
         get() = listOf("الكل") + members.map { it.zone }.distinct()
@@ -103,10 +107,33 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openAndRunDiagnostics() {
+        _uiState.update { it.copy(showDiagnostics = true, isRunningDiagnostics = true) }
+        viewModelScope.launch {
+            val report = repository.runFullDiagnostics()
+            _uiState.update {
+                it.copy(
+                    isRunningDiagnostics = false,
+                    diagnosticReport = report,
+                    isCloudConnected = report.authSignedIn
+                )
+            }
+        }
+    }
+
+    fun dismissDiagnostics() {
+        _uiState.update { it.copy(showDiagnostics = false) }
+    }
+
     private fun observePublicGroupsList() {
         viewModelScope.launch {
             repository.observePublicGroups().collect { list ->
-                _uiState.update { it.copy(publicGroups = list) }
+                _uiState.update {
+                    it.copy(
+                        publicGroups = list,
+                        isCloudConnected = repository.isCloudConnected()
+                    )
+                }
             }
         }
     }
@@ -123,6 +150,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     isSetupComplete = true,
+                    isCloudConnected = repository.isCloudConnected(),
                     isCurrentUserAdmin = true,
                     userProfile = savedProfile,
                     groupCode = code,
@@ -144,6 +172,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     isSetupComplete = true,
+                    isCloudConnected = repository.isCloudConnected(),
                     isCurrentUserAdmin = false,
                     userProfile = savedProfile,
                     groupCode = code,
@@ -166,6 +195,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         isSetupComplete = true,
+                        isCloudConnected = repository.isCloudConnected(),
                         isCurrentUserAdmin = false,
                         userProfile = savedProfile,
                         groupCode = group.groupCode,
@@ -269,6 +299,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { state ->
                     state.copy(
                         members = membersList,
+                        isCloudConnected = repository.isCloudConnected(),
                         isCurrentUserAdmin = isAdmin || (me?.isAdmin == true),
                         isCurrentUserAwake = me?.status == WakeStatus.AWAKE || me?.status == WakeStatus.PRAYED,
                         isCurrentUserPrayed = me?.status == WakeStatus.PRAYED,

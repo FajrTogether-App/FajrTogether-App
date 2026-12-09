@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -73,7 +74,8 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     onOpenLegal: () -> Unit,
     onEditProfile: () -> Unit,
-    onOpenRace: () -> Unit
+    onOpenRace: () -> Unit,
+    onOpenDiagnostics: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -218,6 +220,13 @@ fun HomeScreen(
                             }
                         }
                     }
+                    IconButton(onClick = onOpenDiagnostics) {
+                        Icon(
+                            imageVector = Icons.Default.BugReport,
+                            contentDescription = "تشخيص الاتصال",
+                            tint = if (state.isCloudConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        )
+                    }
                     IconButton(onClick = onOpenRace) {
                         Icon(
                             imageVector = Icons.Default.EmojiEvents,
@@ -263,7 +272,8 @@ fun HomeScreen(
                 isCloudConnected = state.isCloudConnected,
                 onTestAlarm = { viewModel.triggerIncomingWakeUpTest() },
                 onResetDemo = { viewModel.resetDemo() },
-                onSwitchGroup = { viewModel.switchOrLeaveGroup() }
+                onSwitchGroup = { viewModel.switchOrLeaveGroup() },
+                onOpenDiagnostics = onOpenDiagnostics
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -433,7 +443,8 @@ private fun UserBalanceCard(
     isCloudConnected: Boolean,
     onTestAlarm: () -> Unit,
     onResetDemo: () -> Unit,
-    onSwitchGroup: () -> Unit
+    onSwitchGroup: () -> Unit,
+    onOpenDiagnostics: () -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -469,9 +480,9 @@ private fun UserBalanceCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "سلسلة $streak أيام • ${if (isCloudConnected) "متصل بالسحابة" else "وضع محلي"}",
+                            text = "سلسلة $streak أيام • ${if (isCloudConnected) "متصل بالسحابة" else "غير متصل (اضغط للتشخيص)"}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            color = if (isCloudConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
                     }
                 }
@@ -479,10 +490,13 @@ private fun UserBalanceCard(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
-                    onClick = onTestAlarm,
+                    onClick = if (isCloudConnected) onTestAlarm else onOpenDiagnostics,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Text("اختبر الرنين", style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        text = if (isCloudConnected) "اختبر الرنين" else "تشخيص",
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
                 IconButton(onClick = onResetDemo, modifier = Modifier.size(32.dp)) {
                     Icon(

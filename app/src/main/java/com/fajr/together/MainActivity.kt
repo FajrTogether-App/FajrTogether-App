@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fajr.together.ui.diagnostics.DiagnosticsDialog
 import com.fajr.together.ui.home.HomeScreen
 import com.fajr.together.ui.home.HomeViewModel
 import com.fajr.together.ui.legal.LegalScreen
@@ -40,6 +41,15 @@ class MainActivity : ComponentActivity() {
 
                     val homeViewModel: HomeViewModel = viewModel()
                     val homeState by homeViewModel.uiState.collectAsState()
+
+                    if (homeState.showDiagnostics) {
+                        DiagnosticsDialog(
+                            report = homeState.diagnosticReport,
+                            isRunning = homeState.isRunningDiagnostics,
+                            onRunDiagnostics = { homeViewModel.openAndRunDiagnostics() },
+                            onDismiss = { homeViewModel.dismissDiagnostics() }
+                        )
+                    }
 
                     when {
                         !hasAcceptedLegal -> {
@@ -73,6 +83,7 @@ class MainActivity : ComponentActivity() {
                                 pendingGroupCode = homeState.pendingRequestGroupCode,
                                 pendingGroupName = homeState.pendingRequestGroupName,
                                 isEditingProfileOnly = false,
+                                onOpenDiagnostics = { homeViewModel.openAndRunDiagnostics() },
                                 onCreateGroup = { profile, groupName, isPublic, requiresApproval ->
                                     homeViewModel.createGroupInstant(profile, groupName, isPublic, requiresApproval)
                                 },
@@ -91,6 +102,7 @@ class MainActivity : ComponentActivity() {
                             ProfileAndGroupScreen(
                                 existingProfile = homeState.userProfile,
                                 isEditingProfileOnly = true,
+                                onOpenDiagnostics = { homeViewModel.openAndRunDiagnostics() },
                                 onUpdateProfileOnly = { profile ->
                                     homeViewModel.updateProfileOnly(profile)
                                     isEditingProfile = false
@@ -103,7 +115,8 @@ class MainActivity : ComponentActivity() {
                                 viewModel = homeViewModel,
                                 onOpenLegal = { showLegalScreen = true },
                                 onEditProfile = { isEditingProfile = true },
-                                onOpenRace = { showRaceScreen = true }
+                                onOpenRace = { showRaceScreen = true },
+                                onOpenDiagnostics = { homeViewModel.openAndRunDiagnostics() }
                             )
                         }
                     }

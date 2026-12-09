@@ -19,12 +19,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Search
@@ -60,6 +60,7 @@ fun ProfileAndGroupScreen(
     pendingGroupCode: String? = null,
     pendingGroupName: String = "",
     isEditingProfileOnly: Boolean = false,
+    onOpenDiagnostics: () -> Unit = {},
     onCreateGroup: (profile: UserProfile, groupName: String, isPublic: Boolean, requiresApproval: Boolean) -> Unit = { _, _, _, _ -> },
     onJoinByCode: (profile: UserProfile, code: String) -> Unit = { _, _ -> },
     onRequestJoinPublicGroup: (profile: UserProfile, group: PublicGroupInfo) -> Unit = { _, _ -> },
@@ -79,7 +80,6 @@ fun ProfileAndGroupScreen(
     var customPhotoUri by remember { mutableStateOf(existingProfile?.customPhotoUri ?: "") }
     var zone by remember { mutableStateOf(existingProfile?.zone ?: "حي السلام") }
 
-    // 0: إنشاء مجموعة, 1: بحث بالمنطقة والانضمام, 2: دخول برمز 4 أرقام
     var selectedTab by remember { mutableIntStateOf(0) }
     var groupNameInput by remember { mutableStateOf("مجموعة الفجر") }
     var isPublicGroup by remember { mutableStateOf(true) }
@@ -125,6 +125,15 @@ fun ProfileAndGroupScreen(
                         text = if (isEditingProfileOnly) "تعديل الملف الشخصي" else "الدخول السريع والمجموعات",
                         fontWeight = FontWeight.Bold
                     )
+                },
+                actions = {
+                    IconButton(onClick = onOpenDiagnostics) {
+                        Icon(
+                            imageVector = Icons.Default.BugReport,
+                            contentDescription = "تشخيص الاتصال",
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
@@ -177,7 +186,6 @@ fun ProfileAndGroupScreen(
                 }
             }
 
-            // بطاقة الهوية السريعة
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -357,7 +365,6 @@ fun ProfileAndGroupScreen(
                     }
                 }
             } else {
-                // خيارات المجموعة الثلاثة
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -489,7 +496,7 @@ fun ProfileAndGroupScreen(
 
                                 if (rankedGroups.isEmpty()) {
                                     Text(
-                                        text = "لا توجد مجموعات مطابقة حالياً. يمكنك إنشاء أول مجموعة لمنطقتك!",
+                                        text = "لا توجد مجموعات عامة في السحابة حالياً. أنشئ مجموعة أو اضغط زر التشخيص في الأعلى للتحقق من الاتصال.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                                     )
