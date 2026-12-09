@@ -17,7 +17,9 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true" />
+            android:exported="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
 
         <activity-alias
             android:name=".LauncherCrescent"

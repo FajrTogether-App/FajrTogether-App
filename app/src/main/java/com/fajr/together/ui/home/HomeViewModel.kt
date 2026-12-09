@@ -11,6 +11,7 @@ import com.fajr.together.data.MathChallenge
 import com.fajr.together.data.PublicGroupInfo
 import com.fajr.together.data.UserProfile
 import com.fajr.together.data.WakeStatus
+import com.fajr.together.util.AlarmSoundManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,7 @@ data class HomeUiState(
     val selectedZoneFilter: String = "الكل",
     val isCurrentUserAwake: Boolean = false,
     val isCurrentUserPrayed: Boolean = false,
+    val isIncomingAlarmActive: Boolean = false,
     val lastAlertTimestamp: Long = 0L,
     val activeMathChallenge: MathChallenge? = null,
     val mathAnswerInput: String = "",
@@ -60,6 +62,7 @@ data class HomeUiState(
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val appContext = application.applicationContext
     private val repository = FajrRepository(application)
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -272,6 +275,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun switchOrLeaveGroup() {
+        AlarmSoundManager.stopAlarm()
         observeMembersJob?.cancel()
         observeRequestsJob?.cancel()
         observeApprovalJob?.cancel()
@@ -283,6 +287,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 pendingJoinRequests = emptyList(),
                 isCurrentUserAwake = false,
                 isCurrentUserPrayed = false,
+                isIncomingAlarmActive = false,
                 activeMathChallenge = null
             )
         }
@@ -294,6 +299,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             repository.observeGroupMembers(groupCode, profile).collect { membersList ->
                 val me = membersList.find { it.id == profile.userId }
                 val amIRinging = me?.status == WakeStatus.RINGING
+                val wasRinging = _uiState.value.isIncomingAlarmActive
+                val alarmSettings = AlarmSoundManager.getSettings(appContext)
+
+                if (amIRinging && !wasRinging) {
+                    AlarmSoundManager.startAlarm(appContext, alarmSettings)
+                } else if (!amIRinging && wasRinging) {
+                    AlarmSoundManager.stopAlarm()
+                }
+
                 val currentChallenge = _uiState.value.activeMathChallenge
 
                 _uiState.update { state ->
@@ -303,12 +317,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         isCurrentUserAdmin = isAdmin || (me?.isAdmin == true),
                         isCurrentUserAwake = me?.status == WakeStatus.AWAKE || me?.status == WakeStatus.PRAYED,
                         isCurrentUserPrayed = me?.status == WakeStatus.PRAYED,
-                        activeMathChallenge = if (amIRinging && currentChallenge == null) {
-                            generateMathChallenge()
-                        } else if (!amIRinging) {
-                            null
+                        isIncomingAlarmActive = amIRinging,
+                        activeMathChallenge = if (amIRinging && alarmSettings.mathChallengeEnabled) {
+                            currentChallenge ?: generateMathChallenge()
                         } else {
-                            currentChallenge
+                            null
                         }
                     )
                 }
@@ -387,12 +400,36 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun triggerIncomingWakeUpTest() {
+        val alarmSettings = AlarmSoundManager.getSettings(appContext)
+        AlarmSoundManager.startAlarm(appContext, alarmSettings)
         _uiState.update {
             it.copy(
-                activeMathChallenge = generateMathChallenge(),
+                isIncomingAlarmActive = true,
+                activeMathChallenge = if (alarmSettings.mathChallengeEnabled) generateMathChallenge() else null,
                 mathAnswerInput = "",
                 mathErrorText = null
             )
+        }
+    }
+
+    fun dismissAlarmDirectlyWithoutMath() {
+        AlarmSoundManager.stopAlarm()
+        viewModelScope.launch {
+            val state = _uiState.value
+            val updatedProfile = repository.confirmWakeUpAfterMath(
+                groupCode = state.groupCode,
+                currentUser = state.userProfile
+            )
+            _uiState.update {
+                it.copy(
+                    userProfile = updatedProfile,
+                    isIncomingAlarmActive = false,
+                    activeMathChallenge = null,
+                    mathAnswerInput = "",
+                    mathErrorText = null,
+                    isCurrentUserAwake = true
+                )
+            }
         }
     }
 
@@ -411,6 +448,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val userAnswer = state.mathAnswerInput.toIntOrNull()
 
         if (userAnswer == challenge.correctAnswer) {
+            AlarmSoundManager.stopAlarm()
             viewModelScope.launch {
                 val updatedProfile = repository.confirmWakeUpAfterMath(
                     groupCode = state.groupCode,
@@ -419,6 +457,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         userProfile = updatedProfile,
+                        isIncomingAlarmActive = false,
                         activeMathChallenge = null,
                         mathAnswerInput = "",
                         mathErrorText = null,
@@ -437,11 +476,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetDemo() {
+        AlarmSoundManager.stopAlarm()
         repository.resetDemoMembers(_uiState.value.userProfile)
         _uiState.update {
             it.copy(
                 isCurrentUserAwake = false,
                 isCurrentUserPrayed = false,
+                isIncomingAlarmActive = false,
                 activeMathChallenge = null
             )
         }
@@ -456,5 +497,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             operator = "+",
             correctAnswer = a + b
         )
+    }
+
+    override fun onCleared() {
+        AlarmSoundManager.stopAlarm()
+        super.onCleared()
     }
 }

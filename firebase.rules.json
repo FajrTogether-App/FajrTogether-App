@@ -29,6 +29,12 @@
           ".write": "auth != null && ($userId === auth.uid || root.child('public_groups').child($groupCode).child('adminUid').val() === auth.uid)"
         }
       }
+    },
+    "_diagnostics": {
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid",
+        ".write": "auth != null && $uid === auth.uid"
+      }
     }
   }
 }

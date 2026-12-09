@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mosque
@@ -54,6 +57,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -75,7 +79,8 @@ fun HomeScreen(
     onOpenLegal: () -> Unit,
     onEditProfile: () -> Unit,
     onOpenRace: () -> Unit,
-    onOpenDiagnostics: () -> Unit
+    onOpenDiagnostics: () -> Unit,
+    onOpenAlarmSettings: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -92,14 +97,23 @@ fun HomeScreen(
         }
     }
 
-    state.activeMathChallenge?.let { challenge ->
-        MathWakeUpVerificationDialog(
-            challenge = challenge,
-            answerInput = state.mathAnswerInput,
-            errorText = state.mathErrorText,
-            onAnswerChange = { viewModel.onMathAnswerChanged(it) },
-            onSubmit = { viewModel.submitMathChallenge() }
-        )
+    if (state.isIncomingAlarmActive) {
+        val challenge = state.activeMathChallenge
+        if (challenge != null) {
+            MathWakeUpVerificationDialog(
+                groupName = state.groupName,
+                challenge = challenge,
+                answerInput = state.mathAnswerInput,
+                errorText = state.mathErrorText,
+                onAnswerChange = { viewModel.onMathAnswerChanged(it) },
+                onSubmit = { viewModel.submitMathChallenge() }
+            )
+        } else {
+            SimpleWakeUpAlarmDialog(
+                groupName = state.groupName,
+                onConfirmAwake = { viewModel.dismissAlarmDirectlyWithoutMath() }
+            )
+        }
     }
 
     if (showIconPickerDialog) {
@@ -143,63 +157,19 @@ fun HomeScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = state.groupName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            IconButton(
-                                onClick = {
-                                    val shareText = "انضم معنا في تطبيق «لنصلي الفجر»!\nاسم المجموعة: ${state.groupName}\nرمز الانضمام: ${state.groupCode}"
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, shareText)
-                                    }
-                                    context.startActivity(Intent.createChooser(intent, "مشاركة رمز المجموعة"))
-                                },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Share,
-                                    contentDescription = "مشاركة رمز المجموعة",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "رمز: ${state.groupCode}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                onClick = { showZoneDialog = true },
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.LocationOn,
-                                        contentDescription = "تحديد المنطقة",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = state.userProfile.zone,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            }
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Mosque,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "لنصلي الفجر",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 },
                 actions = {
@@ -219,6 +189,13 @@ fun HomeScreen(
                                 )
                             }
                         }
+                    }
+                    IconButton(onClick = onOpenAlarmSettings) {
+                        Icon(
+                            imageVector = Icons.Default.Alarm,
+                            contentDescription = "إعدادات المنبه والصوت",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                     IconButton(onClick = onOpenDiagnostics) {
                         Icon(
@@ -266,6 +243,101 @@ fun HomeScreen(
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // شريط الزاوية العلوي لإظهار اسم المجموعة ورمزها ومنطقتها بشكل بارز
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Groups,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = state.groupName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.background
+                        ) {
+                            Text(
+                                text = "#${state.groupCode}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        IconButton(
+                            onClick = {
+                                val shareText = "انضم معنا في تطبيق «لنصلي الفجر»!\nاسم المجموعة: ${state.groupName}\nرمز الانضمام: ${state.groupCode}"
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "مشاركة رمز المجموعة"))
+                            },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "مشاركة رمز المجموعة",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    onClick = { showZoneDialog = true },
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = "تحديد المنطقة",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = state.userProfile.zone,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             UserBalanceCard(
                 balance = state.userProfile.prayerBalance,
                 streak = state.userProfile.currentStreak,
@@ -338,7 +410,7 @@ fun HomeScreen(
                 val listTitle = if (state.isAutoSplitActive && state.selectedZoneFilter != "الكل") {
                     "أعضاء ${state.selectedZoneFilter} (${displayedMembers.size})"
                 } else {
-                    "أعضاء المجموعة (${displayedMembers.size})"
+                    "أعضاء ${state.groupName} (${displayedMembers.size})"
                 }
                 Text(
                     text = listTitle,
@@ -366,6 +438,61 @@ fun HomeScreen(
                         member = member,
                         canRemove = state.isCurrentUserAdmin && member.id != state.userProfile.userId,
                         onRemoveMember = { viewModel.removeMember(member.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimpleWakeUpAlarmDialog(
+    groupName: String,
+    onConfirmAwake: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+    ) {
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.NotificationsActive,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(52.dp)
+                )
+                Text(
+                    text = "حان وقت صلاة الفجر!",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "أحد أعضاء «$groupName» يوقظك الآن للصلاة.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
+                )
+                Button(
+                    onClick = onConfirmAwake,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "إيقاف المنبه وتأكيد الاستيقاظ",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
                     )
                 }
             }
@@ -480,7 +607,7 @@ private fun UserBalanceCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "سلسلة $streak أيام • ${if (isCloudConnected) "متصل بالسحابة" else "غير متصل (اضغط للتشخيص)"}",
+                            text = "سلسلة $streak أيام • ${if (isCloudConnected) "متصل بالسحابة" else "غير متصل"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isCloudConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
@@ -490,11 +617,11 @@ private fun UserBalanceCard(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
-                    onClick = if (isCloudConnected) onTestAlarm else onOpenDiagnostics,
+                    onClick = onTestAlarm,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (isCloudConnected) "اختبر الرنين" else "تشخيص",
+                        text = "اختبر المنبه",
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -519,6 +646,7 @@ private fun UserBalanceCard(
 
 @Composable
 private fun MathWakeUpVerificationDialog(
+    groupName: String,
     challenge: MathChallenge,
     answerInput: String,
     errorText: String?,
@@ -553,7 +681,7 @@ private fun MathWakeUpVerificationDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "أحد أعضاء مجموعتك يوقظك الآن.\nحلّ المسألة الحسابية لتأكيد استيقاظك:",
+                    text = "أحد أعضاء «$groupName» يوقظك الآن.\nحلّ المسألة الحسابية لإيقاف المنبه وتأكيد استيقاظك:",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)

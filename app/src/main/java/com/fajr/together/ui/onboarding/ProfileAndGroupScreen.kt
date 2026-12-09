@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -61,6 +62,7 @@ fun ProfileAndGroupScreen(
     pendingGroupName: String = "",
     isEditingProfileOnly: Boolean = false,
     onOpenDiagnostics: () -> Unit = {},
+    onOpenAlarmSettings: () -> Unit = {},
     onCreateGroup: (profile: UserProfile, groupName: String, isPublic: Boolean, requiresApproval: Boolean) -> Unit = { _, _, _, _ -> },
     onJoinByCode: (profile: UserProfile, code: String) -> Unit = { _, _ -> },
     onRequestJoinPublicGroup: (profile: UserProfile, group: PublicGroupInfo) -> Unit = { _, _ -> },
@@ -127,6 +129,13 @@ fun ProfileAndGroupScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = onOpenAlarmSettings) {
+                        Icon(
+                            imageVector = Icons.Default.Alarm,
+                            contentDescription = "إعدادات المنبه والصوت",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(onClick = onOpenDiagnostics) {
                         Icon(
                             imageVector = Icons.Default.BugReport,
@@ -496,7 +505,7 @@ fun ProfileAndGroupScreen(
 
                                 if (rankedGroups.isEmpty()) {
                                     Text(
-                                        text = "لا توجد مجموعات عامة في السحابة حالياً. أنشئ مجموعة أو اضغط زر التشخيص في الأعلى للتحقق من الاتصال.",
+                                        text = "لا توجد مجموعات مطابقة حالياً. أنشئ مجموعة أو اضغط زر التشخيص في الأعلى للتحقق من الاتصال.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                                     )

@@ -20,6 +20,7 @@ import com.fajr.together.ui.home.HomeViewModel
 import com.fajr.together.ui.legal.LegalScreen
 import com.fajr.together.ui.onboarding.ProfileAndGroupScreen
 import com.fajr.together.ui.race.GroupRaceScreen
+import com.fajr.together.ui.settings.AlarmSettingsDialog
 import com.fajr.together.ui.theme.FajrTogetherTheme
 
 class MainActivity : ComponentActivity() {
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
                     }
                     var showLegalScreen by remember { mutableStateOf(false) }
                     var showRaceScreen by remember { mutableStateOf(false) }
+                    var showAlarmSettings by remember { mutableStateOf(false) }
                     var isEditingProfile by remember { mutableStateOf(false) }
 
                     val homeViewModel: HomeViewModel = viewModel()
@@ -48,6 +50,12 @@ class MainActivity : ComponentActivity() {
                             isRunning = homeState.isRunningDiagnostics,
                             onRunDiagnostics = { homeViewModel.openAndRunDiagnostics() },
                             onDismiss = { homeViewModel.dismissDiagnostics() }
+                        )
+                    }
+
+                    if (showAlarmSettings) {
+                        AlarmSettingsDialog(
+                            onDismiss = { showAlarmSettings = false }
                         )
                     }
 
@@ -84,6 +92,7 @@ class MainActivity : ComponentActivity() {
                                 pendingGroupName = homeState.pendingRequestGroupName,
                                 isEditingProfileOnly = false,
                                 onOpenDiagnostics = { homeViewModel.openAndRunDiagnostics() },
+                                onOpenAlarmSettings = { showAlarmSettings = true },
                                 onCreateGroup = { profile, groupName, isPublic, requiresApproval ->
                                     homeViewModel.createGroupInstant(profile, groupName, isPublic, requiresApproval)
                                 },
@@ -103,6 +112,7 @@ class MainActivity : ComponentActivity() {
                                 existingProfile = homeState.userProfile,
                                 isEditingProfileOnly = true,
                                 onOpenDiagnostics = { homeViewModel.openAndRunDiagnostics() },
+                                onOpenAlarmSettings = { showAlarmSettings = true },
                                 onUpdateProfileOnly = { profile ->
                                     homeViewModel.updateProfileOnly(profile)
                                     isEditingProfile = false
@@ -116,7 +126,8 @@ class MainActivity : ComponentActivity() {
                                 onOpenLegal = { showLegalScreen = true },
                                 onEditProfile = { isEditingProfile = true },
                                 onOpenRace = { showRaceScreen = true },
-                                onOpenDiagnostics = { homeViewModel.openAndRunDiagnostics() }
+                                onOpenDiagnostics = { homeViewModel.openAndRunDiagnostics() },
+                                onOpenAlarmSettings = { showAlarmSettings = true }
                             )
                         }
                     }
