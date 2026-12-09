@@ -1,53 +1,44 @@
 package com.fajr.together.ui.home
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.fajr.together.data.FajrRepository
+import com.fajr.together.data.GroupMember
+import com.fajr.together.data.MathChallenge
+import com.fajr.together.data.UserProfile
+import com.fajr.together.data.WakeStatus
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-
-enum class WakeStatus {
-    SLEEPING,
-    AWAKE,
-    RINGING
-}
-
-data class GroupMember(
-    val id: String,
-    val name: String,
-    val zone: String,
-    val status: WakeStatus,
-    val wakeTime: String = ""
-)
+import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 data class HomeUiState(
-    val groupName: String = "مجموعة الفجر الكبرى",
+    val isSetupComplete: Boolean = false,
+    val isCloudConnected: Boolean = false,
+    val userProfile: UserProfile = UserProfile(),
+    val groupName: String = "مجموعة الفجر",
     val groupCode: String = "FAJR-88",
-    val currentUserZone: String = "حي السلام",
     val isZoneSplitEnabled: Boolean = true,
     val autoSplitThreshold: Int = 5,
     val selectedZoneFilter: String = "الكل",
     val isCurrentUserAwake: Boolean = false,
+    val isCurrentUserPrayed: Boolean = false,
     val isAlertSent: Boolean = false,
-    val members: List<GroupMember> = listOf(
-        GroupMember("1", "أنت", "حي السلام", WakeStatus.SLEEPING),
-        GroupMember("2", "أحمد", "حي السلام", WakeStatus.AWAKE, "05:10"),
-        GroupMember("3", "خالد", "حي السلام", WakeStatus.SLEEPING),
-        GroupMember("4", "عمر", "حي النور", WakeStatus.SLEEPING),
-        GroupMember("5", "يوسف", "حي النور", WakeStatus.SLEEPING),
-        GroupMember("6", "بلال", "وسط المدينة", WakeStatus.AWAKE, "05:12"),
-        GroupMember("7", "طارق", "وسط المدينة", WakeStatus.SLEEPING)
-    )
+    val activeMathChallenge: MathChallenge? = null,
+    val mathAnswerInput: String = "",
+    val mathErrorText: String? = null,
+    val members: List<GroupMember> = emptyList()
 ) {
-    // استخراج المناطق المتوفرة تلقائياً من الأعضاء
     val availableZones: List<String>
         get() = listOf("الكل") + members.map { it.zone }.distinct()
 
-    // تفعيل التقسيم التلقائي عند تجاوز العدد الحد المحدد
     val isAutoSplitActive: Boolean
         get() = isZoneSplitEnabled && members.size >= autoSplitThreshold
 
-    // الأعضاء المعروضون حسب المنطقة المختارة
     val visibleMembers: List<GroupMember>
         get() = if (!isAutoSplitActive || selectedZoneFilter == "الكل") {
             members
@@ -56,10 +47,112 @@ data class HomeUiState(
         }
 }
 
-class HomeViewModel : ViewModel() {
+class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val repository = FajrRepository(application)
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    private var observeJob: Job? = null
+
+    init {
+        val savedProfile = repository.getSavedProfile()
+        val savedGroupCode = repository.getSavedGroupCode()
+        val savedGroupName = repository.getSavedGroupName()
+        val cloudReady = repository.isCloudConnected()
+
+        if (savedProfile != null && !savedGroupCode.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    isSetupComplete = true,
+                    isCloudConnected = cloudReady,
+                    userProfile = savedProfile,
+                    groupCode = savedGroupCode,
+                    groupName = savedGroupName
+                )
+            }
+            startObservingGroup(savedGroupCode, savedProfile)
+        } else {
+            _uiState.update {
+                it.copy(
+                    isSetupComplete = false,
+                    isCloudConnected = cloudReady,
+                    userProfile = savedProfile ?: UserProfile()
+                )
+            }
+        }
+    }
+
+    fun completeOnboarding(profile: UserProfile, isCreatingGroup: Boolean, groupNameOrCode: String) {
+        viewModelScope.launch {
+            val savedProfile = repository.saveProfile(profile)
+            val (code, name) = if (isCreatingGroup) {
+                repository.createGroup(groupNameOrCode, savedProfile)
+            } else {
+                repository.joinGroup(groupNameOrCode, savedProfile)
+            }
+            _uiState.update {
+                it.copy(
+                    isSetupComplete = true,
+                    userProfile = savedProfile,
+                    groupCode = code,
+                    groupName = name,
+                    isCurrentUserAwake = false,
+                    isCurrentUserPrayed = false,
+                    isAlertSent = false
+                )
+            }
+            startObservingGroup(code, savedProfile)
+        }
+    }
+
+    fun updateProfileOnly(updated: UserProfile) {
+        viewModelScope.launch {
+            val saved = repository.saveProfile(updated)
+            _uiState.update { it.copy(userProfile = saved) }
+            startObservingGroup(_uiState.value.groupCode, saved)
+        }
+    }
+
+    fun switchOrLeaveGroup() {
+        observeJob?.cancel()
+        repository.leaveGroup()
+        _uiState.update {
+            it.copy(
+                isSetupComplete = false,
+                isCurrentUserAwake = false,
+                isCurrentUserPrayed = false,
+                isAlertSent = false,
+                activeMathChallenge = null
+            )
+        }
+    }
+
+    private fun startObservingGroup(groupCode: String, profile: UserProfile) {
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
+            repository.observeGroupMembers(groupCode, profile).collect { membersList ->
+                val me = membersList.find { it.id == profile.userId }
+                val amIRinging = me?.status == WakeStatus.RINGING
+                val currentChallenge = _uiState.value.activeMathChallenge
+
+                _uiState.update { state ->
+                    state.copy(
+                        members = membersList,
+                        isCurrentUserAwake = me?.status == WakeStatus.AWAKE || me?.status == WakeStatus.PRAYED,
+                        isCurrentUserPrayed = me?.status == WakeStatus.PRAYED,
+                        activeMathChallenge = if (amIRinging && currentChallenge == null) {
+                            generateMathChallenge()
+                        } else if (!amIRinging) {
+                            null
+                        } else {
+                            currentChallenge
+                        }
+                    )
+                }
+            }
+        }
+    }
 
     fun selectZoneFilter(zone: String) {
         _uiState.update { it.copy(selectedZoneFilter = zone) }
@@ -69,60 +162,129 @@ class HomeViewModel : ViewModel() {
         _uiState.update { state ->
             state.copy(
                 isZoneSplitEnabled = enabled,
-                selectedZoneFilter = if (enabled) state.currentUserZone else "الكل"
+                selectedZoneFilter = if (enabled) state.userProfile.zone else "الكل"
             )
         }
     }
 
     fun updateUserZone(newZone: String) {
         if (newZone.isBlank()) return
-        val cleanZone = newZone.trim()
-        _uiState.update { state ->
-            val updatedMembers = state.members.map { member ->
-                if (member.id == "1") member.copy(zone = cleanZone) else member
-            }
-            state.copy(
-                currentUserZone = cleanZone,
-                selectedZoneFilter = if (state.isAutoSplitActive) cleanZone else "الكل",
-                members = updatedMembers
-            )
-        }
+        val updated = _uiState.value.userProfile.copy(zone = newZone.trim())
+        updateProfileOnly(updated)
     }
 
-    // إيقاظ أعضاء المنطقة المختارة (أو كامل المجموعة إذا كان الفلتر على "الكل")
+    // زر الاستيقاظ وإرسال التنبيه للمجموعة (أو المنطقة المحددة)
     fun wakeUpAndAlertGroup() {
-        _uiState.update { state ->
+        viewModelScope.launch {
+            val state = _uiState.value
             val targetZone = if (state.isAutoSplitActive && state.selectedZoneFilter != "الكل") {
                 state.selectedZoneFilter
             } else {
                 null
             }
-
-            val updatedMembers = state.members.map { member ->
-                when {
-                    member.id == "1" -> member.copy(status = WakeStatus.AWAKE, wakeTime = "05:15")
-                    member.status == WakeStatus.SLEEPING && (targetZone == null || member.zone == targetZone) -> {
-                        member.copy(status = WakeStatus.RINGING)
-                    }
-                    else -> member
-                }
+            val updatedProfile = repository.wakeUpAndAlertGroup(
+                groupCode = state.groupCode,
+                currentUser = state.userProfile,
+                targetZone = targetZone
+            )
+            _uiState.update {
+                it.copy(
+                    userProfile = updatedProfile,
+                    isCurrentUserAwake = true,
+                    isAlertSent = true
+                )
             }
-            state.copy(
-                isCurrentUserAwake = true,
-                isAlertSent = true,
-                members = updatedMembers
+        }
+    }
+
+    // زر "أتممت الصلاة" لتأكيد إتمام صلاة الفجر وزيادة الرصيد
+    fun confirmPrayerCompleted() {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val updatedProfile = repository.markPrayerCompleted(
+                groupCode = state.groupCode,
+                currentUser = state.userProfile
+            )
+            _uiState.update {
+                it.copy(
+                    userProfile = updatedProfile,
+                    isCurrentUserPrayed = true
+                )
+            }
+        }
+    }
+
+    // محاكاة استلام تنبيه إيقاظ مع مسألة حسابية للاختبار الفوري على الهاتف
+    fun triggerIncomingWakeUpTest() {
+        _uiState.update {
+            it.copy(
+                activeMathChallenge = generateMathChallenge(),
+                mathAnswerInput = "",
+                mathErrorText = null
             )
         }
     }
 
-    fun resetDemo() {
-        val currentZone = _uiState.value.currentUserZone
-        _uiState.value = HomeUiState(currentUserZone = currentZone).let { initial ->
-            initial.copy(
-                members = initial.members.map {
-                    if (it.id == "1") it.copy(zone = currentZone) else it
-                }
+    fun onMathAnswerChanged(value: String) {
+        _uiState.update {
+            it.copy(
+                mathAnswerInput = value.filter { ch -> ch.isDigit() },
+                mathErrorText = null
             )
         }
+    }
+
+    fun submitMathChallenge() {
+        val state = _uiState.value
+        val challenge = state.activeMathChallenge ?: return
+        val userAnswer = state.mathAnswerInput.toIntOrNull()
+
+        if (userAnswer == challenge.correctAnswer) {
+            viewModelScope.launch {
+                val updatedProfile = repository.confirmWakeUpAfterMath(
+                    groupCode = state.groupCode,
+                    currentUser = state.userProfile
+                )
+                _uiState.update {
+                    it.copy(
+                        userProfile = updatedProfile,
+                        activeMathChallenge = null,
+                        mathAnswerInput = "",
+                        mathErrorText = null,
+                        isCurrentUserAwake = true
+                    )
+                }
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    mathErrorText = "إجابة غير صحيحة! ركّز وأعد الحساب لإيقاف الرنين",
+                    mathAnswerInput = ""
+                )
+            }
+        }
+    }
+
+    fun resetDemo() {
+        repository.resetDemoMembers(_uiState.value.userProfile)
+        _uiState.update {
+            it.copy(
+                isCurrentUserAwake = false,
+                isCurrentUserPrayed = false,
+                isAlertSent = false,
+                activeMathChallenge = null
+            )
+        }
+    }
+
+    private fun generateMathChallenge(): MathChallenge {
+        val a = Random.nextInt(12, 39)
+        val b = Random.nextInt(11, 29)
+        return MathChallenge(
+            num1 = a,
+            num2 = b,
+            operator = "+",
+            correctAnswer = a + b
+        )
     }
 }

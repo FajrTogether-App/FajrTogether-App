@@ -1,9 +1,16 @@
 package com.fajr.together.ui.home
 
 import android.Manifest
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,13 +18,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -30,36 +45,67 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.fajr.together.data.AvatarOption
+import com.fajr.together.data.GroupMember
+import com.fajr.together.data.MathChallenge
+import com.fajr.together.data.UserGender
+import com.fajr.together.data.WakeStatus
+import com.fajr.together.util.AppIconManager
+import com.fajr.together.util.AppIconOption
 import com.fajr.together.util.LocationHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    viewModel: HomeViewModel,
     onOpenLegal: () -> Unit,
-    viewModel: HomeViewModel = viewModel()
+    onEditProfile: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+
     var showZoneDialog by remember { mutableStateOf(false) }
+    var showIconPickerDialog by remember { mutableStateOf(false) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            val detected = LocationHelper.detectZoneName(context)
-            viewModel.updateUserZone(detected)
+            viewModel.updateUserZone(LocationHelper.detectZoneName(context))
         }
+    }
+
+    // شاشة المسألة الحسابية لتأكيد الاستيقاظ عند استقبال التنبيه
+    state.activeMathChallenge?.let { challenge ->
+        MathWakeUpVerificationDialog(
+            challenge = challenge,
+            answerInput = state.mathAnswerInput,
+            errorText = state.mathErrorText,
+            onAnswerChange = { viewModel.onMathAnswerChanged(it) },
+            onSubmit = { viewModel.submitMathChallenge() }
+        )
+    }
+
+    if (showIconPickerDialog) {
+        AppIconPickerDialog(
+            onDismiss = { showIconPickerDialog = false }
+        )
     }
 
     if (showZoneDialog) {
         ZoneSettingsDialog(
-            currentZone = state.currentUserZone,
+            currentZone = state.userProfile.zone,
             isSplitEnabled = state.isZoneSplitEnabled,
             totalMembers = state.members.size,
             threshold = state.autoSplitThreshold,
@@ -84,38 +130,60 @@ fun HomeScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(
-                            text = state.groupName,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = state.groupName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            IconButton(
+                                onClick = {
+                                    val shareText = "انضم معنا في تطبيق «لنصلي الفجر»!
+اسم المجموعة: ${state.groupName}
+رمز الانضمام: ${state.groupCode}"
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, shareText)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "مشاركة رمز المجموعة"))
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = "مشاركة رمز المجموعة",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "رمز: ${state.groupCode}",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Surface(
                                 onClick = { showZoneDialog = true },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.LocationOn,
                                         contentDescription = "تحديد المنطقة",
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(12.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text(
-                                        text = state.currentUserZone,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onBackground
+                                        text = state.userProfile.zone,
+                                        style = MaterialTheme.typography.labelSmall
                                     )
                                 }
                             }
@@ -123,22 +191,25 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showZoneDialog = true }) {
+                    // تغيير أيقونة التطبيق
+                    IconButton(onClick = { showIconPickerDialog = true }) {
                         Icon(
-                            imageVector = Icons.Default.MyLocation,
-                            contentDescription = "إعدادات الموقع والمناطق"
+                            imageVector = Icons.Default.Apps,
+                            contentDescription = "تغيير أيقونة التطبيق"
                         )
                     }
-                    IconButton(onClick = { viewModel.resetDemo() }) {
+                    // تعديل الملف الشخصي
+                    IconButton(onClick = onEditProfile) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "إعادة التجربة"
+                            imageVector = Icons.Default.AccountCircle,
+                            contentDescription = "الملف الشخصي"
                         )
                     }
+                    // الأسس القانونية
                     IconButton(onClick = onOpenLegal) {
                         Icon(
                             imageVector = Icons.Default.Gavel,
-                            contentDescription = "الأسس القانونية والخصوصية"
+                            contentDescription = "الأسس القانونية"
                         )
                     }
                 },
@@ -155,9 +226,20 @@ fun HomeScreen(
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // بطاقة الرصيد الشخصي والسلسلة
+            UserBalanceCard(
+                userName = state.userProfile.name,
+                balance = state.userProfile.prayerBalance,
+                streak = state.userProfile.currentStreak,
+                isCloudConnected = state.isCloudConnected,
+                onTestAlarm = { viewModel.triggerIncomingWakeUpTest() },
+                onResetDemo = { viewModel.resetDemo() },
+                onSwitchGroup = { viewModel.switchOrLeaveGroup() }
+            )
+
             Spacer(modifier = Modifier.height(10.dp))
 
-            // شريط المناطق يظهر تلقائياً عند زيادة عدد الأعضاء عن الحد
+            // شريط المناطق يظهر تلقائياً عند زيادة عدد الأعضاء
             if (state.isAutoSplitActive) {
                 ZoneFilterBar(
                     zones = state.availableZones,
@@ -165,7 +247,7 @@ fun HomeScreen(
                     members = state.members,
                     onSelectZone = { viewModel.selectZoneFilter(it) }
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
             val targetLabel = if (state.isAutoSplitActive && state.selectedZoneFilter != "الكل") {
@@ -174,31 +256,42 @@ fun HomeScreen(
                 "أيقظ المجموعة"
             }
 
+            // الزر الدائري الرئيسي
             WakeUpActionButton(
                 isAwake = state.isCurrentUserAwake,
+                isPrayed = state.isCurrentUserPrayed,
                 actionLabel = targetLabel,
                 onClick = { viewModel.wakeUpAndAlertGroup() }
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            // زر "أتممت الصلاة" يظهر فور استيقاظ المستخدم لتأكيد إتمام صلاة الفجر
+            if (state.isCurrentUserAwake && !state.isCurrentUserPrayed) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = { viewModel.confirmPrayerCompleted() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = Color(0xFF003731)
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth(0.75f)
+                        .height(46.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mosque,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "أتممت صلاة الفجر (+1 رصيد)",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
 
-            Text(
-                text = when {
-                    state.isAlertSent && state.isAutoSplitActive && state.selectedZoneFilter != "الكل" ->
-                        "تم إرسال الرنين لأعضاء منطقة (${state.selectedZoneFilter})"
-                    state.isAlertSent ->
-                        "تم إرسال الرنين لإيقاظ النائمين في مجموعتك"
-                    state.isAutoSplitActive ->
-                        "المجموعة مقسمة تلقائياً إلى ${state.availableZones.size - 1} مناطق لزيادة العدد (${state.members.size} أعضاء)"
-                    else ->
-                        "اضغط الزر فور استيقاظك لإرسال تنبيه لبقية المجموعة"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             val displayedMembers = state.visibleMembers
             Row(
@@ -209,41 +302,294 @@ fun HomeScreen(
                 val listTitle = if (state.isAutoSplitActive && state.selectedZoneFilter != "الكل") {
                     "أعضاء ${state.selectedZoneFilter} (${displayedMembers.size})"
                 } else {
-                    "كل الأعضاء (${displayedMembers.size})"
+                    "أعضاء المجموعة (${displayedMembers.size})"
                 }
                 Text(
                     text = listTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
                 )
-                val awakeCount = displayedMembers.count { it.status == WakeStatus.AWAKE }
+                val readyCount = displayedMembers.count {
+                    it.status == WakeStatus.AWAKE || it.status == WakeStatus.PRAYED
+                }
                 Text(
-                    text = "مستيقظون: $awakeCount/${displayedMembers.size}",
-                    style = MaterialTheme.typography.labelLarge,
+                    text = "مستيقظون/مصلّون: $readyCount/${displayedMembers.size}",
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 items(displayedMembers, key = { it.id }) { member ->
                     MemberCard(member = member)
                 }
             }
+        }
+    }
+}
 
-            TextButton(onClick = onOpenLegal) {
-                Text(
-                    text = "سياسة الخصوصية وشروط الاستخدام",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+@Composable
+private fun UserBalanceCard(
+    userName: String,
+    balance: Int,
+    streak: Int,
+    isCloudConnected: Boolean,
+    onTestAlarm: () -> Unit,
+    onResetDemo: () -> Unit,
+    onSwitchGroup: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Stars,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(22.dp)
                 )
+                Spacer(modifier = Modifier.width(6.dp))
+                Column {
+                    Text(
+                        text = "رصيدك: $balance صلاة",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "سلسلة $streak أيام • ${if (isCloudConnected) "متصل بالسحابة" else "وضع محلي"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // زر تجربة استقبال رنين + مسألة حسابية
+                TextButton(
+                    onClick = onTestAlarm,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text("اختبر الرنين", style = MaterialTheme.typography.labelSmall)
+                }
+                IconButton(onClick = onResetDemo, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "إعادة التجربة",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(onClick = onSwitchGroup, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.ExitToApp,
+                        contentDescription = "تغيير المجموعة",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun MathWakeUpVerificationDialog(
+    challenge: MathChallenge,
+    answerInput: String,
+    errorText: String?,
+    onAnswerChange: (String) -> Unit,
+    onSubmit: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = { /* لا يُغلق إلا بحل المسألة الحسابية */ },
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+    ) {
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.NotificationsActive,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(44.dp)
+                )
+                Text(
+                    text = "حان وقت صلاة الفجر!",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "أحد أعضاء مجموعتك يوقظك الآن.
+حلّ المسألة الحسابية لتأكيد استيقاظك:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                ) {
+                    Text(
+                        text = challenge.questionText,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
+                    )
+                }
+
+                OutlinedTextField(
+                    value = answerInput,
+                    onValueChange = onAnswerChange,
+                    label = { Text("اكتب الناتج هنا") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = errorText != null,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (errorText != null) {
+                    Text(
+                        text = errorText,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Button(
+                    onClick = onSubmit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "تأكيد الاستيقاظ وإيقاف الرنين",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppIconPickerDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var currentOption by remember { mutableStateOf(AppIconManager.getSelectedIcon(context)) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "اختر أيقونة التطبيق",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "اختر الشكل المفضل لأيقونة «لنصلي الفجر» على الشاشة الرئيسية لهاتفك:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                )
+                AppIconOption.entries.forEach { option ->
+                    val selected = option == currentOption
+                    Card(
+                        onClick = {
+                            currentOption = option
+                            AppIconManager.setAppIcon(context, option)
+                            Toast.makeText(
+                                context,
+                                "تم تغيير الأيقونة إلى: ${option.title} (قد يستغرق ظهورها في الشاشة الرئيسية بضع ثوانٍ)",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            } else {
+                                MaterialTheme.colorScheme.background
+                            }
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Image(
+                                painter = painterResource(id = option.previewRes),
+                                contentDescription = option.title,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = option.title,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = option.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "مفعّل",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("إغلاق")
+            }
+        }
+    )
 }
 
 @Composable
@@ -367,13 +713,23 @@ private fun ZoneSettingsDialog(
 @Composable
 private fun WakeUpActionButton(
     isAwake: Boolean,
+    isPrayed: Boolean,
     actionLabel: String,
     onClick: () -> Unit
 ) {
-    val buttonColor = if (isAwake) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.secondary
+    val buttonColor = when {
+        isPrayed -> Color(0xFF81C784)
+        isAwake -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.secondary
+    }
+
+    val buttonText = when {
+        isPrayed -> "تقبل الله
+صلاتك 🕌"
+        isAwake -> "تم إرسال التنبيه
+للمجموعة"
+        else -> "أنا مستيقظ
+$actionLabel"
     }
 
     Surface(
@@ -381,30 +737,34 @@ private fun WakeUpActionButton(
         enabled = !isAwake,
         shape = CircleShape,
         color = buttonColor,
-        modifier = Modifier.size(168.dp),
+        modifier = Modifier.size(152.dp),
         shadowElevation = 8.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Icon(
-                imageVector = if (isAwake) Icons.Default.CheckCircle else Icons.Default.NotificationsActive,
+                imageVector = when {
+                    isPrayed -> Icons.Default.Mosque
+                    isAwake -> Icons.Default.CheckCircle
+                    else -> Icons.Default.NotificationsActive
+                },
                 contentDescription = null,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(36.dp),
                 tint = Color(0xFF0F171A)
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = if (isAwake) "تقبل الله طاعتك" else "أنا مستيقظ\n$actionLabel",
-                style = MaterialTheme.typography.titleMedium,
+                text = buttonText,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 color = Color(0xFF0F171A),
-                lineHeight = 22.sp
+                lineHeight = 20.sp
             )
         }
     }
@@ -412,7 +772,13 @@ private fun WakeUpActionButton(
 
 @Composable
 private fun MemberCard(member: GroupMember) {
+    val context = LocalContext.current
     val (statusText, statusColor, icon) = when (member.status) {
+        WakeStatus.PRAYED -> Triple(
+            "أتمّ الصلاة 🕌",
+            Color(0xFF81C784),
+            Icons.Default.Mosque
+        )
         WakeStatus.AWAKE -> Triple(
             "مستيقظ (${member.wakeTime})",
             MaterialTheme.colorScheme.primary,
@@ -430,6 +796,13 @@ private fun MemberCard(member: GroupMember) {
         )
     }
 
+    val avatar = AvatarOption.fromId(member.avatarId)
+    val subDetails = buildList {
+        add(member.zone)
+        if (member.age.isNotBlank()) add("${member.age} سنة")
+        if (member.gender != UserGender.UNSPECIFIED) add(member.gender.label)
+    }.joinToString(" • ")
+
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
@@ -440,35 +813,71 @@ private fun MemberCard(member: GroupMember) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(statusColor.copy(alpha = 0.15f)),
+                        .background(statusColor.copy(alpha = 0.18f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = member.name.take(1),
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor
-                    )
+                    val bitmap = remember(member.customPhotoUri) {
+                        if (member.customPhotoUri.isNotBlank()) {
+                            try {
+                                context.contentResolver.openInputStream(Uri.parse(member.customPhotoUri))?.use {
+                                    BitmapFactory.decodeStream(it)?.asImageBitmap()
+                                }
+                            } catch (_: Exception) {
+                                null
+                            }
+                        } else null
+                    }
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = member.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = avatar.symbol,
+                            fontSize = 20.sp
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = member.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
+                        ) {
+                            Text(
+                                text = "⭐ ${member.prayerBalance}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                     Text(
-                        text = member.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = member.zone,
+                        text = subDetails,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                     )
                 }
             }
@@ -476,16 +885,16 @@ private fun MemberCard(member: GroupMember) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = statusText,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = statusColor,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = icon,
                     contentDescription = statusText,
                     tint = statusColor,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

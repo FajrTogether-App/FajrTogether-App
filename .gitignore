@@ -11,3 +11,4 @@
 *.aab
 keystore.jks
 *.jks
+app/google-services.json

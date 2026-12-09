@@ -10,17 +10,72 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@drawable/ic_launcher_crescent"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+
+        <!-- النشاط الرئيسي الأساسي (غير مُصدّر مباشرة لتعمل الأسماء البديلة للأيقونات بسلاسة) -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true" />
+
+        <!-- الأيقونة 1 (الافتراضية): الهلال الذهبي -->
+        <activity-alias
+            android:name=".LauncherCrescent"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_crescent"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <!-- الأيقونة 2: المسجد المبارك -->
+        <activity-alias
+            android:name=".LauncherMosque"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_mosque"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- الأيقونة 3: شمس الفجر -->
+        <activity-alias
+            android:name=".LauncherSunrise"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_sunrise"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- الأيقونة 4: المسبحة والسكينة -->
+        <activity-alias
+            android:name=".LauncherNight"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_night"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
     </application>
 
 </manifest>
