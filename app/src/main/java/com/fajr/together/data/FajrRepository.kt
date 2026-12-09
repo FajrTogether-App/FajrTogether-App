@@ -77,7 +77,7 @@ class FajrRepository(context: Context) {
         }
 
         val app = try { FirebaseApp.getInstance() } catch (_: Exception) { null }
-        val dbUrl = app?.options?.databaseUrl ?: "افتراضي من google-services.json"
+        val dbUrl = "https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app"
 
         val (uid, authErr) = ensureAuthenticated()
         val authOk = uid != null
@@ -85,7 +85,7 @@ class FajrRepository(context: Context) {
         var socketConnected = false
         try {
             val connSnap = withTimeoutOrNull(3000L) {
-                FirebaseDatabase.getInstance().getReference(".info/connected").get().await()
+                FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").getReference(".info/connected").get().await()
             }
             socketConnected = connSnap?.getValue(Boolean::class.java) == true
         } catch (_: Exception) {
@@ -96,7 +96,7 @@ class FajrRepository(context: Context) {
         var groupsCount = 0
         try {
             val snap = withTimeoutOrNull(4000L) {
-                FirebaseDatabase.getInstance().reference.child("public_groups").get().await()
+                FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference.child("public_groups").get().await()
             }
             if (snap != null) {
                 readOk = true
@@ -113,7 +113,7 @@ class FajrRepository(context: Context) {
         var writeMsg = ""
         if (uid != null) {
             try {
-                val pingRef = FirebaseDatabase.getInstance().reference
+                val pingRef = FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                     .child("_diagnostics")
                     .child(uid)
                 val res = withTimeoutOrNull(4000L) {
@@ -236,7 +236,7 @@ class FajrRepository(context: Context) {
 
         if (isFirebaseAvailable && authUid != null) {
             try {
-                val db = FirebaseDatabase.getInstance().reference
+                val db = FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                 val publicData = mapOf(
                     "groupCode" to code,
                     "groupName" to cleanName,
@@ -287,7 +287,7 @@ class FajrRepository(context: Context) {
 
         if (isFirebaseAvailable && authUid != null) {
             try {
-                val db = FirebaseDatabase.getInstance().reference
+                val db = FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                 val snap = withTimeoutOrNull(3500L) {
                     db.child("groups").child(code).child("name").get().await()
                 }
@@ -357,7 +357,7 @@ class FajrRepository(context: Context) {
                     "status" to "PENDING"
                 )
                 withTimeoutOrNull(3500L) {
-                    FirebaseDatabase.getInstance().reference
+                    FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                         .child("join_requests")
                         .child(group.groupCode)
                         .child(effectiveUid)
@@ -393,7 +393,7 @@ class FajrRepository(context: Context) {
         }
         return callbackFlow {
             ensureAuthenticated()
-            val ref = FirebaseDatabase.getInstance().reference
+            val ref = FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                 .child("join_requests")
                 .child(groupCode)
 
@@ -438,7 +438,7 @@ class FajrRepository(context: Context) {
         return callbackFlow {
             val (authUid, _) = ensureAuthenticated()
             val targetUid = authUid ?: userId
-            val ref = FirebaseDatabase.getInstance().reference
+            val ref = FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                 .child("groups")
                 .child(groupCode)
                 .child("members")
@@ -470,7 +470,7 @@ class FajrRepository(context: Context) {
     fun approveJoinRequest(groupCode: String, request: JoinRequest) {
         if (isFirebaseAvailable) {
             try {
-                val db = FirebaseDatabase.getInstance().reference
+                val db = FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                 val memberData = mapOf(
                     "name" to request.name,
                     "age" to request.age,
@@ -510,7 +510,7 @@ class FajrRepository(context: Context) {
     fun rejectJoinRequest(groupCode: String, userId: String) {
         if (isFirebaseAvailable) {
             try {
-                FirebaseDatabase.getInstance().reference
+                FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                     .child("join_requests")
                     .child(groupCode)
                     .child(userId)
@@ -525,7 +525,7 @@ class FajrRepository(context: Context) {
     fun removeMemberByAdmin(groupCode: String, memberId: String) {
         if (isFirebaseAvailable) {
             try {
-                FirebaseDatabase.getInstance().reference
+                FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                     .child("groups")
                     .child(groupCode)
                     .child("members")
@@ -545,7 +545,7 @@ class FajrRepository(context: Context) {
         }
         return callbackFlow {
             ensureAuthenticated()
-            val ref = FirebaseDatabase.getInstance().reference.child("public_groups")
+            val ref = FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference.child("public_groups")
             val listener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
                     val list = mutableListOf<PublicGroupInfo>()
@@ -598,7 +598,7 @@ class FajrRepository(context: Context) {
         return callbackFlow {
             val (authUid, _) = ensureAuthenticated()
             val myId = authUid ?: currentUser.userId
-            val ref = FirebaseDatabase.getInstance().reference
+            val ref = FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                 .child("groups")
                 .child(groupCode)
                 .child("members")
@@ -687,7 +687,7 @@ class FajrRepository(context: Context) {
 
         if (isFirebaseAvailable) {
             try {
-                val membersRef = FirebaseDatabase.getInstance().reference
+                val membersRef = FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                     .child("groups")
                     .child(groupCode)
                     .child("members")
@@ -740,7 +740,7 @@ class FajrRepository(context: Context) {
 
         if (isFirebaseAvailable) {
             try {
-                FirebaseDatabase.getInstance().reference
+                FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                     .child("groups")
                     .child(groupCode)
                     .child("members")
@@ -777,7 +777,7 @@ class FajrRepository(context: Context) {
 
         if (isFirebaseAvailable) {
             try {
-                FirebaseDatabase.getInstance().reference
+                FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                     .child("groups")
                     .child(groupCode)
                     .child("members")
@@ -814,7 +814,7 @@ class FajrRepository(context: Context) {
     private fun incrementPublicGroupStats(groupCode: String, memberDelta: Int, starsDelta: Int) {
         if (!isFirebaseAvailable) return
         try {
-            val ref = FirebaseDatabase.getInstance().reference
+            val ref = FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                 .child("public_groups")
                 .child(groupCode)
 
@@ -855,7 +855,7 @@ class FajrRepository(context: Context) {
                     "streak" to profile.currentStreak,
                     "isAdmin" to isAdmin
                 )
-                FirebaseDatabase.getInstance().reference
+                FirebaseDatabase.getInstance("https://fajrtogether-e6cbe-default-rtdb.europe-west1.firebasedatabase.app").reference
                     .child("groups")
                     .child(groupCode)
                     .child("members")
